@@ -1,5 +1,6 @@
 
 import { Request, Response } from "express";
+import { Types } from "mongoose";
 import { ReviewRun, IReviewRun } from "../models/ReviewRun";
 import { ReviewComment } from "../models/ReviewComment";
 import { ReviewJob } from "../models/ReviewJob";
@@ -100,7 +101,12 @@ interface AnalyticsTotals {
 interface AnalyticsDay { _id: string; critical: number; warning: number; suggestion: number; }
 
 export async function analyticsOverview(req: Request, res: Response): Promise<void> {
-  const match = { ...scope(req), status: "completed" };
+  // Aggregation $match does NOT cast like find(): ownerId is an ObjectId in
+  // Mongo, so a string ownerId matches nothing (overview showed all zeros
+  // for real users while demo, scoped by boolean, worked). Cast explicitly.
+  const match = req.user!.isDemo
+    ? { isDemo: true, status: "completed" }
+    : { ownerId: new Types.ObjectId(req.user!.id), isDemo: false, status: "completed" };
   // Aggregate in Mongo instead of loading every run (with diffs) into memory.
   const [totalsAgg, trendAgg] = await Promise.all([
     ReviewRun.aggregate<AnalyticsTotals>([
