@@ -49,3 +49,13 @@ export const webhookPushPayload = z.object({
   after: sha,
   repository: repoRef.extend({ default_branch: gitRef.optional() }),
 });
+
+export const llmSettingsBody = z.object({
+  provider: z.enum(["gemini", "anthropic", "openai"]),
+  model: z.string().trim().min(1).max(200)
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/, "Invalid model name"),
+  // Optional on update (keep stored key); required when no key is stored yet.
+  apiKey: z.string().trim().min(10).max(500)
+    .refine((v) => !/\s/.test(v), "API key must not contain whitespace").optional(),
+}).strict();
+export const llmTestBody = llmSettingsBody.partial().strict();
