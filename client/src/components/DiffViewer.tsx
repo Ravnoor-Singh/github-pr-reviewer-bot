@@ -77,10 +77,10 @@ function parseDiff(diff: string): DiffFile[] {
 }
 
 const lineStyles: Record<DiffLineKind, string> = {
-  add: 'bg-emerald-500/[0.09] text-foreground',
-  del: 'bg-red-500/[0.09] text-foreground',
+  add: 'bg-primary/[0.07] text-foreground',
+  del: 'bg-red-500/[0.07] text-foreground',
   context: 'text-muted-foreground',
-  hunk: 'bg-violet-500/[0.08] font-semibold text-violet-700 dark:text-violet-300',
+  hunk: 'bg-muted/60 text-muted-foreground',
 };
 
 export function DiffViewer({ diff, comments }: { diff: string; comments: ReviewComment[] }) {
@@ -102,15 +102,15 @@ export function DiffViewer({ diff, comments }: { diff: string; comments: ReviewC
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {files.map((file) => (
-        <div key={file.path} className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
-          <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/50 px-4 py-2.5">
+        <div key={file.path} className="overflow-hidden rounded-lg border border-border bg-card">
+          <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/40 px-3.5 py-2">
             <FileCode2 className="h-4 w-4 text-muted-foreground" />
-            <span className="font-mono text-[13px] font-semibold text-foreground">{file.path}</span>
-            <span className="ml-auto font-mono text-xs">
-              <span className="font-bold text-emerald-600 dark:text-emerald-400">+{file.additions}</span>{' '}
-              <span className="font-bold text-red-600 dark:text-red-400">−{file.deletions}</span>
+            <span className="font-mono text-[13px] font-medium text-foreground">{file.path}</span>
+            <span className="ml-auto font-mono text-[11px]">
+              <span className="text-primary">+{file.additions}</span>{' '}
+              <span className="text-red-600 dark:text-red-400">−{file.deletions}</span>
             </span>
           </div>
           <div className="overflow-x-auto">
@@ -124,14 +124,14 @@ export function DiffViewer({ diff, comments }: { diff: string; comments: ReviewC
                       <span className="select-none pr-2 text-right text-muted-foreground/60">{line.oldLine ?? ''}</span>
                       <span className="select-none pr-2 text-right text-muted-foreground/60">{line.newLine ?? ''}</span>
                       <span className="whitespace-pre pr-4">
-                        <span className="select-none font-bold">
+                        <span className="select-none">
                           {line.kind === 'add' ? '+ ' : line.kind === 'del' ? '− ' : '  '}
                         </span>
                         {line.content || ' '}
                       </span>
                     </div>
                     {inline.map((comment) => (
-                      <div key={comment.id} className="border-y border-border bg-background/70 px-4 py-3 font-sans sm:pl-[6.5rem]">
+                      <div key={comment.id} className="border-y border-border bg-background font-sans sm:pl-[5.5rem]">
                         <CommentCard comment={comment} />
                       </div>
                     ))}
