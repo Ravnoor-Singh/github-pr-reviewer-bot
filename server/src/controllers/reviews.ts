@@ -7,6 +7,7 @@ import { Repository } from "../models/Repository";
 import { sha256Hex } from "../utils/crypto";
 import { notFound, conflict } from "../utils/errors";
 import { setPrivateCache } from "../utils/http";
+import { isStaleActiveJob } from "../workers/jobRecovery";
 
 function serialize(r: IReviewRun) {
   return { id: String(r._id), repositoryId: String(r.repositoryId), repoFullName: r.repoFullName,
@@ -55,13 +56,30 @@ export async function rerunReview(req: Request, res: Response): Promise<void> {
   const repo = await Repository.findOne({ _id: run.repositoryId, ownerId: req.user!.id, isDemo: false })
     .select("isConnected").lean();
   if (!repo?.isConnected) throw conflict("Repository is disconnected");
-  // Collapse duplicate reruns: one queued/running job per repo+PR+SHA at a time.
-  const active = await ReviewJob.findOne({ repositoryId: run.repositoryId, prNumber: run.prNumber,
-    headSha: run.headSha, status: { $in: ["queued", "running"] } }).select("_id").lean();
-  if (active) throw conflict("A review for this commit is already queued or running");
-  // Deterministic dedupeKey: the partial unique index also collapses the
-  // race between the check above and this insert (and a pending retry).
+  // Collapse duplicate reruns: one queued/running job per repo+PR+SHA at a
+  // time — but a job stuck queued/running with no heartbeat for >5min is
+  // orphaned (dead worker / instance replaced), so revive it in place
+  // instead of blocking every future rerun with "already queued".
   const dedupeKey = sha256Hex(`${run.repositoryId}:${run.prNumber}:${run.headSha}:manual`);
+  const active = await ReviewJob.findOne({ repositoryId: run.repositoryId, prNumber: run.prNumber,
+    headSha: run.headSha, status: { $in: ["queued", "running", "failed"] } })
+    .select("_id status createdAt updatedAt availableAt lockedAt lockExpiresAt heartbeatAt").lean();
+  if (active && active.status !== "failed" && !isStaleActiveJob(active)) {
+    throw conflict("A review for this commit is already queued or running");
+  }
+  if (active) {
+    // Revive atomically (same doc, so the partial unique dedupe index is
+    // respected); a failed job pending retry-backoff is expedited too.
+    const revived = await ReviewJob.findOneAndUpdate(
+      { _id: active._id, status: active.status, updatedAt: active.updatedAt },
+      { $set: { status: "queued", trigger: "manual", prAction: "manual", priority: 10,
+          attempts: 0, availableAt: new Date(), lockedBy: null, lockedAt: null,
+          lockExpiresAt: null, heartbeatAt: null } },
+      { new: true }).select("_id status").lean();
+    if (!revived) throw conflict("A review for this commit is already queued or running");
+    res.status(202).json({ data: { jobId: String(revived._id), status: revived.status, revived: true } });
+    return;
+  }
   try {
     const job = await ReviewJob.create({ repositoryId: run.repositoryId, ownerId: req.user!.id,
       prNumber: run.prNumber, prTitle: run.prTitle, headSha: run.headSha, trigger: "manual",
