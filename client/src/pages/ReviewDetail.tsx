@@ -6,15 +6,9 @@ import {
   Check,
   Copy,
   ExternalLink,
-  FileSearch,
   GitBranch,
   GitCommitHorizontal,
-  GitPullRequest,
   RefreshCw,
-  ScrollText,
-  Sparkles,
-  Timer,
-  Zap,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
@@ -26,7 +20,7 @@ import { CommentCard, copyText } from '../components/CommentCard';
 const DiffViewer = lazy(() =>
   import('../components/DiffViewer').then((m) => ({ default: m.DiffViewer })),
 );
-import { Button, Card, EmptyState, ErrorState, PageSkeleton, RiskBadge, Skeleton, StatusBadge, severityStyles } from '../components/ui';
+import { Button, EmptyState, ErrorState, PageSkeleton, RiskBadge, Skeleton, StatusBadge, severityStyles } from '../components/ui';
 
 type SeverityFilter = Severity | 'all';
 
@@ -70,17 +64,17 @@ export function ReviewDetail() {
   if (reviewQuery.isError || !review) {
     return (
       <div className="space-y-5">
-        <Link to="/app" className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted-foreground transition hover:text-foreground">
+        <Link to="/app" className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition hover:text-foreground">
           <ArrowLeft className="h-4 w-4" /> Back to overview
         </Link>
-        <Card>
+        <section className="rounded-lg border border-border bg-card text-card-foreground">
           <ErrorState
             message={
               reviewQuery.error instanceof Error ? reviewQuery.error.message : 'That review could not be loaded.'
             }
             onRetry={() => void reviewQuery.refetch()}
           />
-        </Card>
+        </section>
       </div>
     );
   }
@@ -113,18 +107,15 @@ export function ReviewDetail() {
 
   return (
     <div className="space-y-6">
-      <Link to="/app" className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted-foreground transition hover:text-foreground">
+      <Link to="/app" className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition hover:text-foreground">
         <ArrowLeft className="h-4 w-4" /> Back to overview
       </Link>
 
-      <div className="flex flex-wrap items-start gap-4">
-        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-primary/10 text-primary dark:text-violet-300">
-          <GitPullRequest className="h-6 w-6" />
-        </span>
+      <div className="flex flex-wrap items-start gap-4 border-b border-border pb-5">
         <div className="min-w-0 flex-1">
-          <h1 className="text-xl font-extrabold leading-tight tracking-tight sm:text-2xl">{review.prTitle}</h1>
+          <h1 className="text-xl font-semibold leading-tight tracking-tight">{review.prTitle}</h1>
           <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-            <span className="font-mono text-[13px] font-semibold text-foreground">
+            <span className="font-mono text-[13px] font-medium text-foreground">
               {review.repoFullName ?? 'repository'} #{review.prNumber}
             </span>
             <span>by @{review.prAuthorLogin}</span>
@@ -137,14 +128,14 @@ export function ReviewDetail() {
               <GitCommitHorizontal className="h-3.5 w-3.5" /> {shortSha(review.headSha)}
             </span>
           </p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
             <StatusBadge status={review.status} />
             <RiskBadge score={review.riskScore} />
             {filterOptions.slice(1).map((option) => (
               <span
                 key={option.value}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-bold',
+                  'inline-flex items-center gap-1.5 rounded-sm border px-1.5 py-0.5 font-mono text-[11px]',
                   severityStyles[option.value as Severity].badge,
                 )}
               >
@@ -159,7 +150,7 @@ export function ReviewDetail() {
             href={review.prUrl}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-3.5 py-2 text-sm font-semibold transition hover:bg-muted"
+            className="inline-flex items-center gap-2 rounded-md border border-border bg-card px-3 py-2 text-sm font-medium transition hover:bg-muted"
           >
             <ExternalLink className="h-4 w-4" /> View PR
           </a>
@@ -178,80 +169,76 @@ export function ReviewDetail() {
       </div>
 
       {rerunMessage && (
-        <p role="status" className="rounded-xl border border-border bg-card px-4 py-3 text-sm font-medium">
+        <p role="status" className="rounded-md border border-border bg-card px-3.5 py-2.5 text-sm">
           {rerunMessage}
         </p>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="p-5 lg:col-span-2">
-          <h2 className="flex items-center gap-2 text-base font-bold">
-            <Sparkles className="h-[18px] w-[18px] text-primary" /> Review summary
-          </h2>
-          <p className="mt-2.5 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
+      <section className="grid rounded-lg border border-border bg-card text-card-foreground lg:grid-cols-3">
+        <div className="p-5 lg:col-span-2">
+          <h2 className="text-sm font-semibold tracking-tight">Review summary</h2>
+          <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
             {review.summary ?? 'No summary was generated for this review.'}
           </p>
           <div className="mt-5">
-            <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-muted-foreground">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
               <span>Risk score</span>
-              <span>{Math.round(review.riskScore)} / 100</span>
+              <span className="font-mono text-[11px]">{Math.round(review.riskScore)} / 100</span>
             </div>
-            <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-muted" role="meter" aria-valuenow={Math.round(review.riskScore)} aria-valuemin={0} aria-valuemax={100} aria-label="Risk score">
+            <div className="mt-2 h-1.5 overflow-hidden rounded-sm bg-muted" role="meter" aria-valuenow={Math.round(review.riskScore)} aria-valuemin={0} aria-valuemax={100} aria-label="Risk score">
               <div
                 className={cn(
-                  'h-full rounded-full transition-all',
-                  review.riskScore >= 70 ? 'bg-red-500' : review.riskScore >= 40 ? 'bg-amber-500' : 'bg-emerald-500',
+                  'h-full transition-all',
+                  review.riskScore >= 70 ? 'bg-red-500' : review.riskScore >= 40 ? 'bg-amber-500' : 'bg-primary',
                 )}
                 style={{ width: `${Math.min(100, Math.max(0, review.riskScore))}%` }}
               />
             </div>
           </div>
-        </Card>
+        </div>
 
-        <Card className="p-5">
-          <h2 className="text-base font-bold">Run details</h2>
-          <dl className="mt-3 space-y-2.5">
+        <div className="border-t border-border p-5 lg:border-l lg:border-t-0">
+          <h2 className="text-sm font-semibold tracking-tight">Run details</h2>
+          <dl className="mt-2 divide-y divide-border">
             {meta.map((item) => (
-              <div key={item.label} className="flex items-baseline justify-between gap-3 text-sm">
+              <div key={item.label} className="flex items-baseline justify-between gap-3 py-2 text-sm">
                 <dt className="text-muted-foreground">{item.label}</dt>
-                <dd className="text-right font-semibold">{item.value}</dd>
+                <dd className="text-right font-mono text-[13px]">{item.value}</dd>
               </div>
             ))}
           </dl>
-          <p className="mt-4 flex items-center gap-1.5 border-t border-border pt-3.5 text-[13px] text-muted-foreground">
-            <Zap className="h-3.5 w-3.5 text-emerald-500" />
+          <p className="mt-3 border-t border-border pt-3 text-[13px] text-muted-foreground">
             {cacheRate}% of this review was served from cache.
-            <Timer className="ml-2 h-3.5 w-3.5" /> {formatDuration(review.durationMs)}
+            <span className="ml-2 font-mono text-[11px]">{formatDuration(review.durationMs)}</span>
           </p>
-        </Card>
-      </div>
+        </div>
+      </section>
 
       {review.changelog && (
-        <Card className="overflow-hidden">
-          <div className="flex flex-wrap items-center gap-2 border-b border-border px-5 py-3.5">
-            <ScrollText className="h-[18px] w-[18px] text-primary" />
-            <h2 className="text-base font-bold">Changelog draft</h2>
+        <section className="overflow-hidden rounded-lg border border-border bg-card text-card-foreground">
+          <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
+            <h2 className="text-sm font-semibold tracking-tight">Changelog draft</h2>
             <span className="text-[13px] text-muted-foreground">Generated from this diff — paste into your release notes.</span>
             <Button variant="secondary" className="ml-auto" onClick={() => void copyChangelog()}>
-              {changelogCopied ? <Check className="h-4 w-4 text-emerald-500" /> : <Copy className="h-4 w-4" />}
+              {changelogCopied ? <Check className="h-4 w-4 text-primary" /> : <Copy className="h-4 w-4" />}
               {changelogCopied ? 'Copied!' : 'Copy changelog'}
             </Button>
           </div>
-          <pre className="overflow-x-auto whitespace-pre-wrap px-5 py-4 font-mono text-[13px] leading-relaxed text-muted-foreground">
+          <pre className="overflow-x-auto whitespace-pre-wrap bg-muted/40 px-4 py-3.5 font-mono text-[13px] leading-relaxed text-muted-foreground">
             {review.changelog}
           </pre>
-        </Card>
+        </section>
       )}
 
       <div>
         <div className="flex flex-wrap items-center gap-3">
-          <h2 className="flex items-center gap-2 text-lg font-extrabold tracking-tight">
-            <FileSearch className="h-5 w-5 text-primary" /> Findings
-            <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-bold text-muted-foreground">
+          <h2 className="flex items-baseline gap-2 text-base font-semibold tracking-tight">
+            Findings
+            <span className="font-mono text-[11px] font-normal text-muted-foreground">
               {visibleComments.length} of {comments.length}
             </span>
           </h2>
-          <div className="ml-auto flex flex-wrap gap-1.5" role="tablist" aria-label="Filter findings by severity">
+          <div className="ml-auto flex divide-x divide-border rounded-md border border-border bg-card" role="tablist" aria-label="Filter findings by severity">
             {filterOptions.map((option) => (
               <button
                 key={option.value}
@@ -260,33 +247,31 @@ export function ReviewDetail() {
                 aria-selected={filter === option.value}
                 onClick={() => setFilter(option.value)}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[13px] font-medium transition first:rounded-l-md last:rounded-r-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   filter === option.value
-                    ? 'border-primary bg-primary text-primary-foreground'
-                    : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                    ? 'bg-foreground text-background'
+                    : 'text-muted-foreground hover:text-foreground',
                 )}
               >
                 {option.value !== 'all' && (
-                  <span className={cn('h-2 w-2 rounded-full', severityStyles[option.value].dot)} />
+                  <span className={cn('h-1.5 w-1.5 rounded-full', severityStyles[option.value].dot)} />
                 )}
                 {option.label}
-                <span className={cn('rounded-full px-1.5 text-[11px] font-bold', filter === option.value ? 'bg-white/20' : 'bg-muted')}>
-                  {option.count}
-                </span>
+                <span className="font-mono text-[11px] opacity-70">{option.count}</span>
               </button>
             ))}
           </div>
         </div>
 
         {comments.length === 0 ? (
-          <Card className="mt-4">
+          <section className="mt-3 rounded-lg border border-border bg-card text-card-foreground">
             <EmptyState
               title="No findings — clean review"
               description="The bot found nothing to flag at the enabled severity levels for this pull request."
             />
-          </Card>
+          </section>
         ) : visibleComments.length === 0 ? (
-          <Card className="mt-4">
+          <section className="mt-3 rounded-lg border border-border bg-card text-card-foreground">
             <EmptyState
               title={`No ${filter} findings`}
               description="Nothing at this severity level. Try another filter to see the rest of the review."
@@ -296,29 +281,29 @@ export function ReviewDetail() {
                 </Button>
               }
             />
-          </Card>
+          </section>
         ) : (
-          <div className="mt-4 grid gap-3 xl:grid-cols-2">
+          <section className="mt-3 divide-y divide-border rounded-lg border border-border bg-card text-card-foreground">
             {visibleComments.map((comment) => (
               <CommentCard key={comment.id} comment={comment} anchor />
             ))}
-          </div>
+          </section>
         )}
       </div>
 
       <div>
-        <h2 className="text-lg font-extrabold tracking-tight">Diff</h2>
+        <h2 className="text-base font-semibold tracking-tight">Diff</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Inline findings appear under the line they annotate
           {filter !== 'all' ? ` (filtered to ${filter})` : ''}.
         </p>
-        <div className="mt-4">
+        <div className="mt-3">
           {review.diff ? (
             <Suspense fallback={<Skeleton className="h-64 w-full" />}>
               <DiffViewer diff={review.diff} comments={visibleComments} />
             </Suspense>
           ) : (
-            <Card>
+            <section className="rounded-lg border border-border bg-card text-card-foreground">
               <EmptyState
                 title="No diff stored"
                 description="This review does not include the raw diff. Open the pull request on GitHub to see the changes."
@@ -327,13 +312,13 @@ export function ReviewDetail() {
                     href={review.prUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition hover:brightness-110"
+                    className="inline-flex items-center gap-2 rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90"
                   >
                     <ExternalLink className="h-4 w-4" /> View PR on GitHub
                   </a>
                 }
               />
-            </Card>
+            </section>
           )}
         </div>
       </div>
