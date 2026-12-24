@@ -18,15 +18,24 @@ export function signSession(user: AuthUser): string {
   const claims: AuthUser = { id: user.id, githubLogin: user.githubLogin, role: user.role, isDemo: user.isDemo };
   return jwt.sign(claims, env.JWT_SECRET, { algorithm: "HS256", expiresIn: "7d" });
 }
+/**
+ * Cross-site deployment (client on vercel.app, API on onrender.com) needs a
+ * CHIPS partitioned cookie: SameSite=None; Secure alone is dropped/blocked as
+ * a third-party cookie by Chrome, so the session never reaches /api/auth/me
+ * from the frontend even though it works first-party on the API origin.
+ */
+const cookiePartitioned = env.COOKIE_SAMESITE === "none";
+
 export function setSessionCookie(res: Response, user: AuthUser): void {
   res.cookie("session", signSession(user), {
     httpOnly: true, sameSite: env.COOKIE_SAMESITE, secure: cookieSecure,
-    maxAge: 7 * 864e5, path: "/",
+    partitioned: cookiePartitioned, maxAge: 7 * 864e5, path: "/",
   });
 }
 export function clearSessionCookie(res: Response): void {
   // Attributes must match the set cookie or some browsers won't clear it.
-  res.clearCookie("session", { path: "/", httpOnly: true, sameSite: env.COOKIE_SAMESITE, secure: cookieSecure });
+  res.clearCookie("session", { path: "/", httpOnly: true, sameSite: env.COOKIE_SAMESITE,
+    secure: cookieSecure, partitioned: cookiePartitioned });
 }
 
 /** Verify + strictly shape-check the session claims; null when invalid. */
