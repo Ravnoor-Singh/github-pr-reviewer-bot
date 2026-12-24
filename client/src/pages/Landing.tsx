@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   BarChart3,
@@ -15,8 +15,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { GITHUB_SIGN_IN_URL } from '../lib/api';
-import { demoReviews } from '../lib/demoData';
+import { GITHUB_SIGN_IN_URL, setBundledDemoMode } from '../lib/api';
 import { Logo, RiskBadge, SeverityBadge, ThemeToggle } from '../components/ui';
 
 const features = [
@@ -58,8 +57,39 @@ const steps = [
   { title: 'Get the review in minutes', body: 'A summary comment with risk score and changelog draft, plus inline annotations your team can resolve one by one.' },
 ];
 
+
+// Static hero preview fixture. Deliberately not imported from lib/demoData:
+// that dataset is large and now loads on demand only when demo mode starts.
+const heroReview = {
+  repoFullName: 'acme/checkout-api',
+  prNumber: 128,
+  prTitle: 'Fix session refresh expiring users mid-checkout',
+  riskScore: 88,
+  filesReviewed: 2,
+  durationMs: 18_420,
+  cacheHits: 14,
+  comments: [
+    {
+      id: 'c-128-1',
+      severity: 'critical' as const,
+      title: 'Hardcoded JWT signing secret',
+      filePath: 'src/auth/session.ts',
+      line: 21,
+      body: 'Signing with a literal fallback secret means anyone who reads this repo can forge a valid session token for any user. Fail fast at boot when JWT_SECRET is missing instead of degrading silently.',
+    },
+    {
+      id: 'c-128-2',
+      severity: 'critical' as const,
+      title: 'Live session token written to logs',
+      filePath: 'src/auth/session.ts',
+      line: 22,
+      body: 'Tokens in log lines end up in aggregators, backups, and screenshots. Log the user id and a token fingerprint at most — never the credential itself.',
+    },
+  ],
+};
+
 function HeroPreview() {
-  const review = demoReviews[0];
+  const review = heroReview;
   return (
     <div className="relative mx-auto mt-14 max-w-3xl animate-fade-up text-left [animation-delay:150ms]">
       <div className="absolute -inset-6 rounded-[2rem] bg-gradient-to-r from-violet-500/20 via-fuchsia-500/10 to-cyan-400/20 blur-2xl" aria-hidden="true" />
@@ -107,6 +137,8 @@ function HeroPreview() {
 export function Landing() {
   const { user, isLoading, loginDemo } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const sessionExpired = searchParams.get('session') === 'expired' && !user;
   const [demoBusy, setDemoBusy] = useState(false);
 
   const handleDemo = async () => {
@@ -139,7 +171,7 @@ export function Landing() {
             </Link>
           ) : (
             <a
-              href={GITHUB_SIGN_IN_URL}
+              href={GITHUB_SIGN_IN_URL} onClick={() => setBundledDemoMode(false)}
               className="inline-flex items-center gap-2 rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-background transition hover:opacity-85"
             >
               <Github className="h-4 w-4" /> Sign in with GitHub
@@ -149,6 +181,14 @@ export function Landing() {
       </header>
 
       <main className="relative">
+        {sessionExpired && (
+          <p
+            role="alert"
+            className="mx-auto mt-6 w-fit max-w-[calc(100%-2rem)] rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-center text-sm font-medium text-amber-800 dark:text-amber-300"
+          >
+            Your session expired. Sign in again to continue.
+          </p>
+        )}
         <section className="mx-auto max-w-7xl px-4 pb-20 pt-14 text-center sm:px-6 sm:pt-20">
           <p className="mx-auto inline-flex animate-fade-up items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider text-muted-foreground">
             <Sparkles className="h-3.5 w-3.5 text-primary" /> AI code review for GitHub
@@ -174,7 +214,7 @@ export function Landing() {
             ) : (
               <>
                 <a
-                  href={GITHUB_SIGN_IN_URL}
+                  href={GITHUB_SIGN_IN_URL} onClick={() => setBundledDemoMode(false)}
                   className="inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-3 text-base font-semibold text-primary-foreground shadow-lg shadow-violet-600/25 transition hover:brightness-110"
                 >
                   <Github className="h-5 w-5" /> Sign in with GitHub
