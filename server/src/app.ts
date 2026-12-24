@@ -56,7 +56,7 @@ export function createApp(): Express {
   app.use(cors({
     origin: (origin, callback) => callback(null, origin === undefined || origin === env.CLIENT_URL),
     credentials: true,
-    methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type"],
     maxAge: 600,
   }));
