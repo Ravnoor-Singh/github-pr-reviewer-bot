@@ -1,6 +1,6 @@
 import { Suspense } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { FlaskConical, FolderGit2, Github, LayoutDashboard, LogOut } from 'lucide-react';
+import { FlaskConical, FolderGit2, Github, LayoutDashboard, LogOut, Settings } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { GITHUB_SIGN_IN_URL, setBundledDemoMode } from '../lib/api';
 import { cn } from '../lib/format';
@@ -10,6 +10,7 @@ import { Logo, PageSkeleton, ThemeToggle } from './ui';
 const navItems = [
   { to: '/app', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/app/repos', label: 'Repositories', icon: FolderGit2, end: false },
+  { to: '/app/settings', label: 'Settings', icon: Settings, end: false },
 ];
 
 function DemoBanner() {
