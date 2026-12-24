@@ -1,5 +1,5 @@
-import { Suspense, lazy, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -32,6 +32,9 @@ export function ReviewDetail() {
   const [filter, setFilter] = useState<SeverityFilter>('all');
   const [changelogCopied, setChangelogCopied] = useState(false);
   const [rerunMessage, setRerunMessage] = useState<string | null>(null);
+  const [awaitingRerun, setAwaitingRerun] = useState(false);
+  const navigate = useNavigate();
+  const rerunStartedAt = useRef(0);
 
   const reviewQuery = useQuery({
     queryKey: ['review', scope, id],
@@ -42,8 +45,12 @@ export function ReviewDetail() {
   const rerunMutation = useMutation({
     mutationFn: () => api.rerunReview(id),
     onSuccess: () => {
-      setRerunMessage('Re-run queued — this page will refresh with the new verdict.');
-      void queryClient.invalidateQueries({ queryKey: ['review', scope, id] });
+      // A re-run creates a NEW review record (new id); invalidating this
+      // page's query can never show it. Poll the list below and navigate
+      // to the new verdict when it lands.
+      rerunStartedAt.current = Date.now();
+      setAwaitingRerun(true);
+      setRerunMessage('Re-run queued — waiting for the new verdict…');
       void queryClient.invalidateQueries({ queryKey: ['reviews'] });
       void queryClient.invalidateQueries({ queryKey: ['analytics'] });
     },
@@ -53,6 +60,58 @@ export function ReviewDetail() {
   });
 
   const review = reviewQuery.data;
+
+  // While a re-run is in flight, poll recent reviews for the new record
+  // (same repo/PR/commit, different id, created after this one).
+  const rerunPollQuery = useQuery({
+    queryKey: ['reviews', scope, 'rerun-poll', id],
+    queryFn: () => api.getReviews(),
+    enabled: awaitingRerun && !!review,
+    refetchInterval: 4000,
+  });
+
+  useEffect(() => {
+    if (!awaitingRerun || !review || !rerunPollQuery.data) return;
+    const next = rerunPollQuery.data
+      .filter(
+        (r) =>
+          r.id !== review.id &&
+          r.repositoryId === review.repositoryId &&
+          r.prNumber === review.prNumber &&
+          r.headSha === review.headSha &&
+          new Date(r.createdAt).getTime() > new Date(review.createdAt).getTime(),
+      )
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0];
+    if (next && (next.status === 'completed' || next.status === 'failed')) {
+      setAwaitingRerun(false);
+      setRerunMessage(null);
+      void queryClient.invalidateQueries({ queryKey: ['reviews'] });
+      void queryClient.invalidateQueries({ queryKey: ['analytics'] });
+      navigate(`/app/reviews/${next.id}`, { replace: true });
+    }
+  }, [awaitingRerun, review, rerunPollQuery.data, navigate, queryClient]);
+
+  // Give up polling after 5 minutes instead of a banner stuck forever
+  // (cold starts / dead workers); the verdict still lands in Overview.
+  useEffect(() => {
+    if (!awaitingRerun) return;
+    const timer = window.setTimeout(
+      () => {
+        setAwaitingRerun(false);
+        setRerunMessage(
+          'Re-run is taking longer than usual — it will appear in Recent reviews on the Overview when it finishes.',
+        );
+      },
+      Math.max(0, rerunStartedAt.current + 5 * 60 * 1000 - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [awaitingRerun]);
+
+  // Navigating to a different review clears any stale re-run banner.
+  useEffect(() => {
+    setRerunMessage(null);
+    setAwaitingRerun(false);
+  }, [id]);
   const comments = useMemo(() => review?.comments ?? [], [review]);
   const visibleComments = useMemo(
     () => (filter === 'all' ? comments : comments.filter((c) => c.severity === filter)),
@@ -155,15 +214,15 @@ export function ReviewDetail() {
             <ExternalLink className="h-4 w-4" /> View PR
           </a>
           <Button
-            disabled={isDemo || rerunMutation.isPending}
+            disabled={isDemo || rerunMutation.isPending || awaitingRerun}
             title={isDemo ? 'Disabled in demo mode — sign in with GitHub to re-run' : undefined}
             onClick={() => {
               setRerunMessage(null);
               rerunMutation.mutate();
             }}
           >
-            <RefreshCw className={cn('h-4 w-4', rerunMutation.isPending && 'animate-spin')} />
-            {rerunMutation.isPending ? 'Queueing…' : 'Re-run review'}
+            <RefreshCw className={cn('h-4 w-4', (rerunMutation.isPending || awaitingRerun) && 'animate-spin')} />
+            {rerunMutation.isPending ? 'Queueing…' : awaitingRerun ? 'Re-running…' : 'Re-run review'}
           </Button>
         </div>
       </div>
