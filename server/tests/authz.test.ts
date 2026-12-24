@@ -393,6 +393,35 @@ describe("ownership boundary", () => {
     expect(createdJobs[0]).toMatchObject({ ownerId: OWNER_A, trigger: "manual" });
   });
 
+  it("rerun is blocked while a fresh job is already queued", async () => {
+    createdJobs.push({ _id: "999999999999999999999999", repositoryId: REPO_A, prNumber: 7,
+      headSha: "abc123", status: "queued", createdAt: new Date(), updatedAt: new Date(),
+      availableAt: new Date() });
+    const res = await request(app).post(`/api/reviews/${RUN_A}/rerun`).set("Cookie", auth());
+    expect(res.status).toBe(409);
+  });
+
+  it("rerun revives a job stuck queued >5min instead of blocking forever", async () => {
+    const stale = new Date(Date.now() - 8 * 60 * 1000);
+    const stuck: any = { _id: "999999999999999999999999", repositoryId: REPO_A, prNumber: 7,
+      headSha: "abc123", status: "queued", attempts: 3, createdAt: stale, updatedAt: stale,
+      availableAt: stale, lockedBy: "dead-worker", heartbeatAt: null };
+    createdJobs.push(stuck);
+    vi.spyOn(ReviewJob, "findOneAndUpdate").mockImplementation(((filter: any, update: any) => {
+      if (String(filter._id) === stuck._id && filter.status === stuck.status) {
+        Object.assign(stuck, update.$set);
+        return fakeQuery(stuck);
+      }
+      return fakeQuery(null);
+    }) as any);
+    const res = await request(app).post(`/api/reviews/${RUN_A}/rerun`).set("Cookie", auth());
+    expect(res.status).toBe(202);
+    expect(res.body.data).toMatchObject({ jobId: stuck._id, status: "queued", revived: true });
+    expect(stuck.attempts).toBe(0);
+    expect(stuck.lockedBy).toBeNull();
+    expect(stuck.availableAt.getTime()).toBeGreaterThan(stale.getTime());
+  });
+
   it("analytics are scoped to the owner (demo sees only demo totals)", async () => {
     const asUser = await request(app).get("/api/analytics/overview").set("Cookie", auth());
     expect(asUser.status).toBe(200);
