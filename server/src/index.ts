@@ -10,19 +10,31 @@ async function main(): Promise<void> {
   const app = createApp();
   const server = app.listen(env.PORT, () => logger.info(`API listening on port ${env.PORT}`));
   startWorker();
+
   let shuttingDown = false;
-  const shutdown = (signal: string): void => {
+  const shutdown = async (signal: string): Promise<void> => {
     if (shuttingDown) return;
     shuttingDown = true;
     logger.info(`Received ${signal}, shutting down gracefully`);
-    stopWorker();
-    server.close(() => {
-      void disconnectDb().then(() => process.exit(0));
-    });
-    setTimeout(() => process.exit(1), 10000).unref();
+    // Hard deadline: never hang a deploy waiting on a stuck connection/job.
+    setTimeout(() => process.exit(1), 35000).unref();
+    const serverClosed = new Promise<void>((resolve) => server.close(() => resolve()));
+    server.closeIdleConnections();
+    // Drain HTTP and the in-flight review job before dropping Mongo.
+    await Promise.all([serverClosed, stopWorker()]);
+    await disconnectDb();
+    logger.info("Shutdown complete");
+    process.exit(0);
   };
-  process.on("SIGTERM", () => shutdown("SIGTERM"));
-  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  process.on("unhandledRejection", (reason: unknown) => {
+    logger.error("Unhandled rejection", { message: reason instanceof Error ? reason.message : String(reason) });
+  });
+  process.on("uncaughtException", (err: Error) => {
+    logger.error("Uncaught exception", { message: err.message });
+    void shutdown("uncaughtException");
+  });
 }
 main().catch((err: unknown) => {
   logger.error("Fatal boot error", { message: err instanceof Error ? err.message : String(err) });
