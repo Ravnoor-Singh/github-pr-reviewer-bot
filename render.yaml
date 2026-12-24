@@ -1,6 +1,13 @@
 # Render Blueprint — server deploy (client deploys separately on Vercel)
 # Usage: Render Dashboard -> New -> Blueprint -> select this repo.
 # Fill the sync:false env vars in the Render dashboard after first deploy.
+#
+# Same-origin proxy: client/vercel.json rewrites /api/* on the Vercel domain
+# to this service, so the browser only ever talks to vercel.app and the
+# session cookie is first-party (SameSite=Lax). The GitHub OAuth callback
+# must therefore be the Vercel URL below, NOT the onrender.com URL — the
+# Set-Cookie then lands on vercel.app. PUBLIC_API_URL stays the direct
+# Render URL (GitHub webhooks are server-to-server, no browser cookie).
 services:
   - type: web
     name: github-pr-reviewer-bot-api
@@ -14,7 +21,9 @@ services:
       - key: NODE_ENV
         value: production
       - key: COOKIE_SAMESITE
-        value: none
+        value: lax
+      - key: GITHUB_CALLBACK_URL
+        value: https://github-pr-reviewer-bot-peach.vercel.app/api/auth/github/callback
       - key: MONGODB_URI
         sync: false
       - key: JWT_SECRET
