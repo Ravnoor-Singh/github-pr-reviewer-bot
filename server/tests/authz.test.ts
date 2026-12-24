@@ -242,6 +242,18 @@ describe("authentication boundary", () => {
     expect(String(res.headers["set-cookie"])).toContain("session=");
   });
 
+  it("allows cross-site mutations from the exact client origin (vercel -> render)", async () => {
+    const res = await request(app).post("/api/auth/demo")
+      .set("Origin", "http://localhost:5173").set("Sec-Fetch-Site", "cross-site");
+    expect(res.status).toBe(200);
+  });
+
+  it("rejects cross-site mutations from any other origin", async () => {
+    const res = await request(app).post("/api/auth/demo")
+      .set("Origin", "https://evil.example").set("Sec-Fetch-Site", "cross-site");
+    expect(res.status).toBe(403);
+  });
+
   it("GET /api/auth/me returns the signed-in user", async () => {
     const res = await request(app).get("/api/auth/me").set("Cookie", cookieFor(userA));
     expect(res.status).toBe(200);
