@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Suspense, lazy, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -20,21 +20,27 @@ import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { cn, formatDate, formatDuration, shortSha, timeAgo } from '../lib/format';
 import type { Severity } from '../lib/types';
-import { CommentCard, DiffViewer, copyText } from '../components/DiffViewer';
-import { Button, Card, EmptyState, ErrorState, PageSkeleton, RiskBadge, StatusBadge, severityStyles } from '../components/ui';
+import { CommentCard, copyText } from '../components/CommentCard';
+
+// The diff viewer is below the fold and only needed when a diff was stored.
+const DiffViewer = lazy(() =>
+  import('../components/DiffViewer').then((m) => ({ default: m.DiffViewer })),
+);
+import { Button, Card, EmptyState, ErrorState, PageSkeleton, RiskBadge, Skeleton, StatusBadge, severityStyles } from '../components/ui';
 
 type SeverityFilter = Severity | 'all';
 
 export function ReviewDetail() {
   const { id = '' } = useParams<{ id: string }>();
-  const { isDemo } = useAuth();
+  const { isDemo, user } = useAuth();
+  const scope = user?.id ?? 'anon';
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState<SeverityFilter>('all');
   const [changelogCopied, setChangelogCopied] = useState(false);
   const [rerunMessage, setRerunMessage] = useState<string | null>(null);
 
   const reviewQuery = useQuery({
-    queryKey: ['review', id],
+    queryKey: ['review', scope, id],
     queryFn: () => api.getReview(id),
     enabled: id.length > 0,
   });
@@ -43,8 +49,9 @@ export function ReviewDetail() {
     mutationFn: () => api.rerunReview(id),
     onSuccess: () => {
       setRerunMessage('Re-run queued — this page will refresh with the new verdict.');
-      void queryClient.invalidateQueries({ queryKey: ['review', id] });
+      void queryClient.invalidateQueries({ queryKey: ['review', scope, id] });
       void queryClient.invalidateQueries({ queryKey: ['reviews'] });
+      void queryClient.invalidateQueries({ queryKey: ['analytics'] });
     },
     onError: (error) => {
       setRerunMessage(error instanceof Error ? error.message : 'Re-run failed. Please try again.');
@@ -307,7 +314,9 @@ export function ReviewDetail() {
         </p>
         <div className="mt-4">
           {review.diff ? (
-            <DiffViewer diff={review.diff} comments={visibleComments} />
+            <Suspense fallback={<Skeleton className="h-64 w-full" />}>
+              <DiffViewer diff={review.diff} comments={visibleComments} />
+            </Suspense>
           ) : (
             <Card>
               <EmptyState
