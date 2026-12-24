@@ -1,9 +1,11 @@
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Suspense } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { FlaskConical, FolderGit2, Github, LayoutDashboard, LogOut } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { GITHUB_SIGN_IN_URL } from '../lib/api';
+import { GITHUB_SIGN_IN_URL, setBundledDemoMode } from '../lib/api';
 import { cn } from '../lib/format';
-import { Logo, ThemeToggle } from './ui';
+import { ErrorBoundary } from './ErrorBoundary';
+import { Logo, PageSkeleton, ThemeToggle } from './ui';
 
 const navItems = [
   { to: '/app', label: 'Overview', icon: LayoutDashboard, end: true },
@@ -24,7 +26,7 @@ function DemoBanner() {
             ? 'Showing the bundled seeded dataset — the API was unreachable or demo was chosen. Write actions are disabled.'
             : 'You are signed in with a demo account. Write actions are disabled.'}
         </span>
-        <a href={GITHUB_SIGN_IN_URL} className="ml-auto inline-flex items-center gap-1.5 font-semibold underline-offset-4 hover:underline">
+        <a href={GITHUB_SIGN_IN_URL} onClick={() => setBundledDemoMode(false)} className="ml-auto inline-flex items-center gap-1.5 font-semibold underline-offset-4 hover:underline">
           <Github className="h-4 w-4" /> Sign in with GitHub
         </a>
       </div>
@@ -35,6 +37,7 @@ function DemoBanner() {
 export function Layout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
 
   const handleLogout = async () => {
     await logout();
@@ -133,7 +136,13 @@ export function Layout() {
           </header>
           <DemoBanner />
           <main className="mx-auto w-full max-w-7xl animate-fade-in px-4 py-6 sm:px-6 sm:py-8">
-            <Outlet />
+            {/* Route-level boundary + suspense: a crashing or slow view keeps
+                the nav/header alive, and navigating away clears the error. */}
+            <ErrorBoundary compact resetKeys={[pathname]}>
+              <Suspense fallback={<PageSkeleton />}>
+                <Outlet />
+              </Suspense>
+            </ErrorBoundary>
           </main>
         </div>
       </div>
