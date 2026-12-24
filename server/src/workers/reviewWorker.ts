@@ -8,7 +8,7 @@ import { User } from "../models/User";
 import { decryptToken } from "../utils/crypto";
 import { getPr, getPrDiff, getCommitDiff, getReviewRules, postPrReview } from "../services/github";
 import { parseUnifiedDiff, filterAndChunk } from "../services/diffParser";
-import { reviewDiff, PROMPT_VERSION } from "../services/aiReviewer";
+import { reviewDiff, PROMPT_VERSION, serverLlmConfig, type LlmConfig } from "../services/aiReviewer";
 import { env } from "../config/env";
 import { logger, redactString } from "../utils/logger";
 import { isDbConnected } from "../config/db";
@@ -55,9 +55,21 @@ async function processJob(job: IReviewJob): Promise<void> {
   const repo = await Repository.findById(job.repositoryId).lean();
   if (!repo) throw new Error("Repository not found for job");
   if (String(repo.ownerId) !== String(job.ownerId)) throw new Error("Job owner does not own repository");
-  const owner = await User.findById(job.ownerId).select("+githubAccessToken").lean();
+  const owner = await User.findById(job.ownerId).select("+githubAccessToken +llmApiKey llmProvider llmModel").lean();
   if (!owner?.githubAccessToken) throw new Error("Owner GitHub token missing — reconnect GitHub");
   const token = decryptToken(owner.githubAccessToken);
+  // BYOK first: the repo owner's own key/model when saved; server env key
+  // is only the fallback. The key itself is never logged.
+  let llmConfig: LlmConfig = serverLlmConfig();
+  if (owner.llmApiKey && owner.llmProvider && owner.llmModel) {
+    try {
+      llmConfig = { provider: owner.llmProvider, model: owner.llmModel,
+        apiKey: decryptToken(owner.llmApiKey),
+        fallbackModel: owner.llmProvider === "gemini" ? env.LLM_FALLBACK_MODEL : null };
+    } catch {
+      logger.warn("BYOK key could not be decrypted; using server LLM key", { ownerId: String(job.ownerId) });
+    }
+  }
   const isPush = job.prAction === "push";
   const pr = isPush ? null : await getPr(token, repo.ownerLogin, repo.name, job.prNumber);
   const diffText = isPush
@@ -109,15 +121,17 @@ async function processJob(job: IReviewJob): Promise<void> {
   }
 
   let summary = "", changelog = "", riskScore = 0, cacheHits = 0, cacheMisses = 0;
+  let usedProvider: string = llmConfig.provider, usedModel: string = llmConfig.model;
   let tokensSaved = 0, promptTokens = 0, completionTokens = 0;
   const allComments: { path: string; line: number; severity: "critical" | "warning" | "suggestion";
     category: string; message: string; suggestedFix?: string | null }[] = [];
   for (const chunk of chunks) {
-    const result = await reviewDiff(chunk, rules);
+    const result = await reviewDiff(chunk, rules, llmConfig);
     summary = summary ? summary + "\n\n" + result.output.summary : result.output.summary;
     changelog = result.output.changelogEntry;
     riskScore = Math.max(riskScore, result.output.riskScore);
     if (result.cacheHit) cacheHits++; else cacheMisses++;
+    usedProvider = result.llmProvider; usedModel = result.llmModel;
     tokensSaved += result.tokensSaved; promptTokens += result.promptTokens;
     completionTokens += result.completionTokens;
     allComments.push(...result.output.comments);
@@ -164,7 +178,7 @@ async function processJob(job: IReviewJob): Promise<void> {
   const completedAt = new Date();
   await ReviewRun.updateOne({ _id: run._id }, { $set: { status: "completed", summary, changelog,
     riskScore, counts, filesReviewed: files.length, filesSkipped: skipped.length,
-    llmProvider: env.LLM_PROVIDER, llmModel: env.LLM_MODEL, promptVersion: PROMPT_VERSION,
+    llmProvider: usedProvider, llmModel: usedModel, promptVersion: PROMPT_VERSION,
     cacheHits, cacheMisses, tokensSaved,
     tokenUsage: { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens },
     githubReviewId, completedAt, durationMs: completedAt.getTime() - startedAt.getTime() } });
