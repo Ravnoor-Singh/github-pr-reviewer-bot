@@ -1,4 +1,4 @@
-import type { Analytics, Repo, RepoPatch, RepoRules, RepoStats, Review, ReviewDetail, User } from './types';
+import type { Analytics, LlmProvider, LlmSettings, Repo, RepoPatch, RepoRules, RepoStats, Review, ReviewDetail, User } from './types';
 
 /**
  * Production is same-origin: client/vercel.json rewrites /api/* to the Render
@@ -265,6 +265,26 @@ export const api = {
   async rerunReview(id: string): Promise<Review> {
     guardWrite();
     return request<Review>(`/api/reviews/${encodeURIComponent(id)}/rerun`, { method: 'POST' });
+  },
+
+  getLlmSettings(): Promise<LlmSettings> {
+    return request<LlmSettings>('/api/settings/llm', undefined, WRITE_TIMEOUT_MS);
+  },
+
+  async saveLlmSettings(input: { provider: LlmProvider; model: string; apiKey?: string }): Promise<LlmSettings> {
+    guardWrite();
+    return request<LlmSettings>('/api/settings/llm', { method: 'PUT', body: JSON.stringify(input) });
+  },
+
+  async deleteLlmKey(): Promise<LlmSettings> {
+    guardWrite();
+    return request<LlmSettings>('/api/settings/llm/key', { method: 'DELETE' });
+  },
+
+  async testLlmSettings(input: { provider: LlmProvider; model: string; apiKey?: string }):
+    Promise<{ ok: boolean; provider: LlmProvider; model: string }> {
+    guardWrite();
+    return request('/api/settings/llm/test', { method: 'POST', body: JSON.stringify(input) }, 60_000);
   },
 
   getAnalytics(): Promise<Analytics> {
