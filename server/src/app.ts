@@ -28,7 +28,11 @@ function originGuard(req: Request, res: Response, next: NextFunction): void {
     return;
   }
   const fetchSite = req.header("sec-fetch-site");
-  if (fetchSite === "cross-site") {
+  // The intended deployment IS cross-site (vercel.app client -> onrender.com
+  // API), so Sec-Fetch-Site: cross-site must not reject requests whose Origin
+  // is exactly the allowlisted client. Only cross-site requests without that
+  // exact Origin are CSRF-suspicious.
+  if (fetchSite === "cross-site" && origin !== env.CLIENT_URL) {
     res.status(403).json({ error: "Cross-site request rejected", code: "FORBIDDEN_ORIGIN" });
     return;
   }
