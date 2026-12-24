@@ -119,3 +119,16 @@ export interface RepoPatch {
   reviewEnabled?: boolean;
   rules?: Partial<RepoRules>;
 }
+
+export type LlmProvider = 'gemini' | 'anthropic' | 'openai';
+
+export interface LlmSettings {
+  provider: LlmProvider | null;
+  model: string | null;
+  hasKey: boolean;
+  keyMasked: string | null;
+  keyUpdatedAt: string | null;
+  usingOwnKey: boolean;
+  serverFallbackAvailable: boolean;
+  defaults: { provider: LlmProvider; model: string; fallbackModel: string };
+}
