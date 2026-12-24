@@ -12,12 +12,22 @@ import { reviewDiff, PROMPT_VERSION, serverLlmConfig, type LlmConfig } from "../
 import { env } from "../config/env";
 import { logger, redactString } from "../utils/logger";
 import { isDbConnected } from "../config/db";
+import { STALE_JOB_MS, staleQueuedFilter, staleRunningFilter } from "./jobRecovery";
 
 const workerId = `worker-${crypto.randomUUID().slice(0, 8)}`;
-const LOCK_MS = 10 * 60 * 1000;
+// Lock is short and heartbeat-extended: a dead worker's job becomes
+// reclaimable within minutes instead of sitting "running" for ages.
+const LOCK_MS = STALE_JOB_MS;
+const HEARTBEAT_MS = 30 * 1000;
+const RECOVERY_INTERVAL_MS = 60 * 1000;
+// If a tick somehow wedges (hung socket, stalled claim), later ticks must
+// not be suppressed forever — atomic claiming makes a concurrent tick safe.
+const TICK_WATCHDOG_MS = 10 * 60 * 1000;
 const MAX_INLINE_COMMENTS = 50;
 let timer: NodeJS.Timeout | null = null;
-let running = false;
+let activeTicks = 0;
+let tickStartedAt = 0;
+let lastRecoveryAt = 0;
 let stopped = false;
 
 /**
@@ -27,11 +37,16 @@ let stopped = false;
  */
 async function claimJob(): Promise<IReviewJob | null> {
   const now = new Date();
+  const staleCutoff = new Date(now.getTime() - STALE_JOB_MS);
   return ReviewJob.findOneAndUpdate(
     { isDemo: false, availableAt: { $lte: now },
       $or: [{ status: { $in: ["queued", "failed"] } },
-            { status: "running", lockExpiresAt: { $lt: now } }] },
-    { $set: { status: "running", lockedBy: workerId, lockedAt: now,
+            // Orphaned running job: lock expired OR heartbeat went silent
+            // (worker died / instance replaced before lock expiry).
+            { status: "running", $or: [{ lockExpiresAt: { $lt: now } },
+              { heartbeatAt: { $lt: staleCutoff } },
+              { heartbeatAt: null, lockedAt: { $lt: staleCutoff } }] }] },
+    { $set: { status: "running", lockedBy: workerId, lockedAt: now, heartbeatAt: now,
         lockExpiresAt: new Date(now.getTime() + LOCK_MS) }, $inc: { attempts: 1 } },
     { sort: { priority: -1, createdAt: 1 }, new: true }).lean();
 }
@@ -39,9 +54,11 @@ async function claimJob(): Promise<IReviewJob | null> {
 /** Extend our lock while processing so a long LLM run isn't reclaimed. */
 function startHeartbeat(jobId: IReviewJob["_id"]): NodeJS.Timeout {
   const beat = setInterval(() => {
+    const now = new Date();
     void ReviewJob.updateOne({ _id: jobId, lockedBy: workerId, status: "running" },
-      { $set: { lockExpiresAt: new Date(Date.now() + LOCK_MS) } }).catch(() => undefined);
-  }, 60 * 1000);
+      { $set: { heartbeatAt: now, lockExpiresAt: new Date(now.getTime() + LOCK_MS) } })
+      .catch(() => undefined);
+  }, HEARTBEAT_MS);
   beat.unref();
   return beat;
 }
@@ -193,7 +210,7 @@ async function failJob(job: IReviewJob, message: string, forceDead: boolean): Pr
   // Conditional on still holding the lock: if it was reclaimed, the new
   // owner drives the state machine, not us.
   await ReviewJob.updateOne({ _id: job._id, lockedBy: workerId }, { $set: {
-    status: dead ? "dead" : "failed", lockedBy: null, lockedAt: null, lockExpiresAt: null,
+    status: dead ? "dead" : "failed", lockedBy: null, lockedAt: null, lockExpiresAt: null, heartbeatAt: null,
     availableAt: new Date(Date.now() + Math.min(60000, 2000 * 2 ** job.attempts)),
     lastError: { code: "JOB_FAILED", message: safeMessage, at: new Date() },
     ...(dead ? { completedAt: new Date() } : {}) } });
@@ -213,7 +230,12 @@ async function failJob(job: IReviewJob, message: string, forceDead: boolean): Pr
 const WORKER_CONCURRENCY = 3;
 
 async function lane(): Promise<void> {
-    let job = await claimJob();
+    let job: IReviewJob | null;
+    try { job = await claimJob(); } catch (err) {
+      logger.warn("Job claim failed; next tick will retry",
+        { message: err instanceof Error ? err.message : String(err) });
+      return;
+    }
     while (job && !stopped) {
       // Attempts exhausted via repeated crashes (no catch ever ran): dead-letter
       // instead of reclaiming forever.
@@ -225,7 +247,7 @@ async function lane(): Promise<void> {
           await processJob(job);
           const done = await ReviewJob.updateOne({ _id: job._id, lockedBy: workerId },
             { $set: { status: "succeeded", completedAt: new Date(),
-              lockedBy: null, lockedAt: null, lockExpiresAt: null } });
+              lockedBy: null, lockedAt: null, lockExpiresAt: null, heartbeatAt: null } });
           if (done.matchedCount === 0) {
             logger.warn("Job lock lost before completion; leaving state to new owner",
               { jobId: String(job._id) });
@@ -236,21 +258,59 @@ async function lane(): Promise<void> {
           clearInterval(heartbeat);
         }
       }
-      job = stopped ? null : await claimJob();
+      if (stopped) break;
+      try { job = await claimJob(); } catch { break; }
     }
 }
 
+/**
+ * Recover orphaned jobs: running jobs whose worker died (stale heartbeat /
+ * expired lock) go back to queued; queued jobs nobody claimed in time are
+ * made due immediately at manual-rerun priority. Runs on startup (Render
+ * cold start / deploy replaces the instance that owned the lock) and then
+ * periodically, so a wedged queue self-heals without a restart.
+ */
+export async function recoverOrphanedJobs(now: Date = new Date()): Promise<{ requeued: number; revived: number }> {
+  const [running, queued] = await Promise.all([
+    ReviewJob.updateMany({ isDemo: false, ...staleRunningFilter(now) },
+      { $set: { status: "queued", lockedBy: null, lockedAt: null, lockExpiresAt: null,
+          heartbeatAt: null, availableAt: now } }),
+    ReviewJob.updateMany({ isDemo: false, ...staleQueuedFilter(now) },
+      { $set: { availableAt: now, priority: 10 } }),
+  ]);
+  const result = { requeued: running.modifiedCount, revived: queued.modifiedCount };
+  if (result.requeued || result.revived) {
+    logger.warn("Recovered orphaned review jobs", result);
+  }
+  return result;
+}
+
 async function tick(): Promise<void> {
-  if (running || stopped || !isDbConnected()) return;
-  running = true;
+  if (stopped || !isDbConnected()) return;
+  if (activeTicks > 0 && Date.now() - tickStartedAt < TICK_WATCHDOG_MS) return;
+  if (activeTicks > 0) {
+    logger.warn("Worker tick watchdog: previous tick still running; starting a concurrent tick",
+      { activeTicks, tickAgeMs: Date.now() - tickStartedAt });
+  }
+  activeTicks++;
+  tickStartedAt = Date.now();
   try {
+    if (Date.now() - lastRecoveryAt >= RECOVERY_INTERVAL_MS) {
+      lastRecoveryAt = Date.now();
+      await recoverOrphanedJobs().catch((err: unknown) =>
+        logger.warn("Orphaned-job recovery failed; will retry",
+          { message: err instanceof Error ? err.message : String(err) }));
+    }
     await Promise.all(Array.from({ length: WORKER_CONCURRENCY }, () => lane()));
-  } finally { running = false; }
+  } finally { activeTicks--; }
 }
 
 export function startWorker(): void {
   stopped = false;
   timer = setInterval(() => { void tick(); }, 3000);
+  // Startup recovery first: jobs orphaned by the previous instance
+  // (cold start / deploy) must not wait for lock expiry.
+  lastRecoveryAt = 0;
   void tick();
   logger.info("Review worker started", { workerId });
 }
@@ -261,8 +321,8 @@ export async function stopWorker(timeoutMs = 25000): Promise<void> {
   if (timer) clearInterval(timer);
   timer = null;
   const deadline = Date.now() + timeoutMs;
-  while (running && Date.now() < deadline) {
+  while (activeTicks > 0 && Date.now() < deadline) {
     await new Promise<void>((r) => setTimeout(r, 100));
   }
-  if (running) logger.warn("Worker stop timed out with a job still in flight", { workerId });
+  if (activeTicks > 0) logger.warn("Worker stop timed out with a job still in flight", { workerId });
 }
