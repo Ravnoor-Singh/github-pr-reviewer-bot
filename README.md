@@ -118,7 +118,8 @@ Tone: direct and concise. Focus on security first, then correctness.
 | `PUBLIC_API_URL` | Public server URL (webhook target) |
 | `LLM_PROVIDER` | `gemini` / `anthropic` / `openai` |
 | `LLM_API_KEY` | Provider API key |
-| `LLM_MODEL` | Model name, e.g. `gemini-2.0-flash` |
+| `LLM_MODEL` | Model name, e.g. `gemini-2.5-flash` |
+| `LLM_FALLBACK_MODEL` | Model tried on 404/503 from the primary, e.g. `gemini-2.5-flash-lite` |
 
 Generate the encryption key:
 `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
