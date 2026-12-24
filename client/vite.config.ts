@@ -3,9 +3,7 @@ import react from '@vitejs/plugin-react';
 
 /**
  * Stable vendor chunks (React/router, TanStack Query) cache across deploys
- * instead of invalidating with every app change. Recharts and its d3 deps
- * are isolated into a `charts` chunk that is only reachable through the
- * lazy Overview charts component, so it never loads on the landing page.
+ * instead of invalidating with every app change. Charts are hand-rolled SVG (no chart dependency).
  */
 function manualChunks(id: string): string | undefined {
   if (!id.includes('node_modules')) return undefined;
@@ -13,9 +11,6 @@ function manualChunks(id: string): string | undefined {
     return 'vendor-react';
   }
   if (id.includes('@tanstack')) return 'vendor-query';
-  if (/[\\/]node_modules[\\/](recharts|d3-[^\\/]+|victory-vendor|react-smooth|react-is|lodash|tiny-invariant|decimal\.js-light|eventemitter3)[\\/]/.test(id)) {
-    return 'charts';
-  }
   return undefined;
 }
 
