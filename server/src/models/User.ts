@@ -22,4 +22,5 @@ const schema = new Schema<IUser>({
   isDemo: { type: Boolean, default: false }, lastLoginAt: { type: Date, default: null },
 }, { timestamps: true, collection: "users" });
 schema.index({ email: 1 }, { sparse: true });
+schema.index({ isDemo: 1 }, { partialFilterExpression: { isDemo: true } });
 export const User = model<IUser>("User", schema);
