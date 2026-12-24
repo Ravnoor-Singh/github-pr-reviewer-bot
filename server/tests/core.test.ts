@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect } from "vitest";
 import crypto from "crypto";
 
 process.env.TOKEN_ENCRYPTION_KEY = crypto.randomBytes(32).toString("base64");
