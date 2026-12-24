@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { FlaskConical, SlidersHorizontal, X } from 'lucide-react';
+import { FlaskConical, X } from 'lucide-react';
 import { cn } from '../lib/format';
 import type { Repo, RepoRules, Severity } from '../lib/types';
 import { Button, Toggle, severityStyles } from './ui';
@@ -66,8 +66,8 @@ export function RulesModal({ repo, isDemo, saving, error, onClose, onSave }: Rul
   };
 
   const inputClass =
-    'w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60';
-  const labelClass = 'block text-sm font-semibold text-foreground';
+    'w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60';
+  const labelClass = 'block text-sm font-medium text-foreground';
 
   const toggleRows: Array<{ label: string; hint: string; value: boolean; set: (v: boolean) => void }> = [
     { label: 'Auto-review new PRs', hint: 'Run a review as soon as a pull request opens or updates.', value: autoReview, set: setAutoReview },
@@ -77,7 +77,7 @@ export function RulesModal({ repo, isDemo, saving, error, onClose, onSave }: Rul
 
   return (
     <div
-      className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/60 p-4"
       role="dialog"
       aria-modal="true"
       aria-label={`Review rules for ${repo.fullName}`}
@@ -86,39 +86,36 @@ export function RulesModal({ repo, isDemo, saving, error, onClose, onSave }: Rul
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="my-6 w-full max-w-2xl animate-fade-up rounded-2xl border border-border bg-card shadow-2xl"
+        className="my-6 w-full max-w-2xl animate-fade-up rounded-lg border border-border bg-card shadow-lg"
       >
-        <div className="flex items-start gap-3 border-b border-border px-6 py-5">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary dark:text-violet-300">
-            <SlidersHorizontal className="h-5 w-5" />
-          </span>
+        <div className="flex items-start gap-3 border-b border-border px-5 py-4">
           <div className="min-w-0">
-            <h2 className="truncate text-lg font-bold text-foreground">Review rules</h2>
-            <p className="truncate font-mono text-sm text-muted-foreground">{repo.fullName}</p>
+            <h2 className="truncate text-base font-semibold tracking-tight text-foreground">Review rules</h2>
+            <p className="truncate font-mono text-[13px] text-muted-foreground">{repo.fullName}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close rules editor"
-            className="ml-auto grid h-9 w-9 place-items-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="ml-auto grid h-8 w-8 place-items-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="max-h-[65vh] space-y-6 overflow-y-auto px-6 py-5">
+        <div className="max-h-[65vh] space-y-5 overflow-y-auto px-5 py-4">
           {isDemo && (
-            <p className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-sm font-medium text-amber-800 dark:text-amber-300">
+            <p className="flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-sm text-amber-800 dark:text-amber-300">
               <FlaskConical className="h-4 w-4 shrink-0" />
               Demo mode — rules are read-only. Sign in with GitHub to edit.
             </p>
           )}
 
-          <div className="space-y-3">
+          <div className="divide-y divide-border rounded-md border border-border">
             {toggleRows.map((row) => (
-              <div key={row.label} className="flex items-center gap-4 rounded-xl border border-border bg-background/60 px-4 py-3">
+              <div key={row.label} className="flex items-center gap-4 px-4 py-3">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-foreground">{row.label}</p>
+                  <p className="text-sm font-medium text-foreground">{row.label}</p>
                   <p className="text-[13px] text-muted-foreground">{row.hint}</p>
                 </div>
                 <Toggle checked={row.value} onChange={row.set} disabled={isDemo} label={row.label} />
@@ -129,7 +126,7 @@ export function RulesModal({ repo, isDemo, saving, error, onClose, onSave }: Rul
           <fieldset>
             <legend className={labelClass}>Enabled severities</legend>
             <p className="mt-0.5 text-[13px] text-muted-foreground">Findings below these levels are dropped before posting.</p>
-            <div className="mt-2.5 flex flex-wrap gap-2">
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
               {ALL_SEVERITIES.map((severity) => {
                 const active = severities.includes(severity);
                 return (
@@ -140,11 +137,11 @@ export function RulesModal({ repo, isDemo, saving, error, onClose, onSave }: Rul
                     aria-pressed={active}
                     onClick={() => toggleSeverity(severity)}
                     className={cn(
-                      'inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60',
+                      'inline-flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-[13px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60',
                       active ? severityStyles[severity].badge : 'border-border bg-background text-muted-foreground',
                     )}
                   >
-                    <span className={cn('h-2 w-2 rounded-full', active ? severityStyles[severity].dot : 'bg-muted-foreground/40')} />
+                    <span className={cn('h-1.5 w-1.5 rounded-full', active ? severityStyles[severity].dot : 'bg-muted-foreground/40')} />
                     {severityStyles[severity].label}
                   </button>
                 );
@@ -177,7 +174,7 @@ export function RulesModal({ repo, isDemo, saving, error, onClose, onSave }: Rul
                 disabled={isDemo}
                 value={maxFiles}
                 onChange={(e) => setMaxFiles(e.target.value)}
-                className={cn(inputClass, 'mt-2')}
+                className={cn(inputClass, 'mt-2 font-mono text-[13px]')}
               />
               <label htmlFor="rules-fallback" className={cn(labelClass, 'mt-5')}>Fallback rules</label>
               <p className="mt-0.5 text-[13px] text-muted-foreground">Applied when the AI provider is unavailable. One per line.</p>
@@ -209,13 +206,13 @@ export function RulesModal({ repo, isDemo, saving, error, onClose, onSave }: Rul
           </div>
 
           {(formError || error) && (
-            <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-sm font-medium text-red-700 dark:text-red-300">
+            <p role="alert" className="rounded-md border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-sm text-red-700 dark:text-red-300">
               {formError ?? error}
             </p>
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-3 border-t border-border px-6 py-4">
+        <div className="flex items-center justify-end gap-2 border-t border-border bg-muted/40 px-5 py-3">
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={isDemo || saving} title={isDemo ? 'Disabled in demo mode' : undefined}>
             {saving ? 'Saving…' : 'Save rules'}
