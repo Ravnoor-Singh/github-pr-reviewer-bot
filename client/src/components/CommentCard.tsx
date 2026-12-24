@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Copy, Sparkles } from 'lucide-react';
+import { Check, Copy } from 'lucide-react';
 import type { ReviewComment } from '../lib/types';
 import { SeverityBadge } from './ui';
 
@@ -39,9 +39,9 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
           }
         });
       }}
-      className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2 py-1 text-[11px] font-semibold text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      {copied ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+      {copied ? <Check className="h-3 w-3 text-primary" /> : <Copy className="h-3 w-3" />}
       {copied ? 'Copied' : 'Copy'}
     </button>
   );
@@ -49,25 +49,22 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
 
 export function CommentCard({ comment, anchor = false }: { comment: ReviewComment; anchor?: boolean }) {
   return (
-    <article
-      id={anchor ? `comment-${comment.id}` : undefined}
-      className="scroll-mt-28 rounded-xl border border-border bg-card p-4 shadow-sm"
-    >
-      <div className="flex flex-wrap items-center gap-2">
+    <article id={anchor ? `comment-${comment.id}` : undefined} className="scroll-mt-28 px-4 py-3.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         <SeverityBadge severity={comment.severity} />
-        <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold capitalize text-muted-foreground">
+        <span className="rounded-sm border border-border px-1.5 py-0.5 font-mono text-[11px] capitalize text-muted-foreground">
           {comment.category}
         </span>
         <span className="ml-auto font-mono text-[11px] text-muted-foreground">
           {comment.filePath}:{comment.line}
         </span>
       </div>
-      <h4 className="mt-2.5 text-sm font-bold text-foreground">{comment.title}</h4>
+      <h4 className="mt-2 text-sm font-medium text-foreground">{comment.title}</h4>
       <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{comment.body}</p>
       {comment.suggestion && (
-        <div className="mt-3 overflow-hidden rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06]">
-          <div className="flex items-center gap-1.5 border-b border-emerald-500/20 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
-            <Sparkles className="h-3.5 w-3.5" /> Suggested fix
+        <div className="mt-3 overflow-hidden rounded-md border border-primary/30">
+          <div className="flex items-center gap-1.5 border-b border-primary/20 bg-primary/[0.05] px-3 py-1.5 text-[11px] font-medium text-primary">
+            Suggested fix
             <span className="ml-auto">
               <CopyButton text={comment.suggestion} label={`Copy suggested fix for ${comment.title}`} />
             </span>
@@ -80,4 +77,3 @@ export function CommentCard({ comment, anchor = false }: { comment: ReviewCommen
     </article>
   );
 }
-
