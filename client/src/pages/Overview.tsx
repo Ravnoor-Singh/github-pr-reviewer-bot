@@ -197,7 +197,7 @@ export function Overview() {
                     </span>
                   </p>
                   <p className="mt-1 text-[13px] text-muted-foreground">
-                    {repo.stats.totalReviews} reviews · webhook {repo.webhookStatus} · last {timeAgo(repo.lastWebhookAt)}
+                    {repo.stats?.totalReviews ?? 0} reviews · webhook {repo.webhookStatus} · last {timeAgo(repo.lastWebhookAt)}
                   </p>
                 </li>
               ))}
