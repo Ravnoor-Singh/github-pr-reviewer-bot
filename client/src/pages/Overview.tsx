@@ -1,18 +1,7 @@
 import { Suspense, lazy } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import {
-  AlertOctagon,
-  AlertTriangle,
-  ArrowRight,
-  Coins,
-  FolderGit2,
-  GitPullRequest,
-  Lightbulb,
-  Timer,
-  Zap,
-} from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+import { ArrowRight, FolderGit2, GitPullRequest } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { cn, formatDuration, formatNumber, formatPercent, timeAgo } from '../lib/format';
@@ -28,13 +17,11 @@ interface StatDef {
   label: string;
   value: string;
   hint: string;
-  icon: LucideIcon;
-  tone: string;
 }
 
 function CountChip({ value, tone, label }: { value: number; tone: string; label: string }) {
   return (
-    <span title={`${value} ${label}`} className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold', tone)}>
+    <span title={`${value} ${label}`} className={cn('inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 font-mono text-[11px]', tone)}>
       {value} {label}
     </span>
   );
@@ -44,14 +31,12 @@ export function ReviewRow({ review }: { review: Review }) {
   return (
     <Link
       to={`/app/reviews/${review.id}`}
-      className="group flex items-start gap-3.5 px-5 py-4 transition hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      className="group flex items-start gap-3 px-4 py-3.5 transition hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
-      <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary dark:text-violet-300">
-        <GitPullRequest className="h-[18px] w-[18px]" />
-      </span>
+      <GitPullRequest className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          <span className="truncate text-sm font-bold text-foreground group-hover:text-primary dark:group-hover:text-violet-300">
+          <span className="truncate text-sm font-medium text-foreground group-hover:underline group-hover:underline-offset-4">
             {review.prTitle}
           </span>
           <StatusBadge status={review.status} />
@@ -107,45 +92,40 @@ export function Overview() {
   const connectedRepos = reposQuery.data.filter((r) => r.isConnected);
 
   const stats: StatDef[] = [
-    { label: 'Total reviews', value: formatNumber(analytics.totalReviews), hint: `${connectedRepos.length} connected repos`, icon: GitPullRequest, tone: 'bg-violet-500/10 text-violet-600 dark:text-violet-400' },
-    { label: 'Critical findings', value: formatNumber(analytics.criticalCount), hint: 'Security & correctness blockers', icon: AlertOctagon, tone: 'bg-red-500/10 text-red-600 dark:text-red-400' },
-    { label: 'Warnings', value: formatNumber(analytics.warningCount), hint: 'Should fix before merge', icon: AlertTriangle, tone: 'bg-amber-500/10 text-amber-700 dark:text-amber-400' },
-    { label: 'Suggestions', value: formatNumber(analytics.suggestionCount), hint: 'Polish & maintainability', icon: Lightbulb, tone: 'bg-sky-500/10 text-sky-700 dark:text-sky-400' },
-    { label: 'Cache hit rate', value: formatPercent(analytics.cacheHitRate), hint: 'Unchanged code reused', icon: Zap, tone: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
-    { label: 'Tokens saved', value: formatNumber(analytics.tokensSaved), hint: 'Via diff-level caching', icon: Coins, tone: 'bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400' },
-    { label: 'Avg review time', value: formatDuration(analytics.avgLatencyMs), hint: 'Webhook to posted review', icon: Timer, tone: 'bg-cyan-500/10 text-cyan-700 dark:text-cyan-400' },
-    { label: 'Repositories', value: `${connectedRepos.length}/${reposQuery.data.length}`, hint: 'Connected & reviewing', icon: FolderGit2, tone: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400' },
+    { label: 'Total reviews', value: formatNumber(analytics.totalReviews), hint: `${connectedRepos.length} connected repos` },
+    { label: 'Critical', value: formatNumber(analytics.criticalCount), hint: 'security & correctness blockers' },
+    { label: 'Warnings', value: formatNumber(analytics.warningCount), hint: 'should fix before merge' },
+    { label: 'Suggestions', value: formatNumber(analytics.suggestionCount), hint: 'polish & maintainability' },
+    { label: 'Cache hit rate', value: formatPercent(analytics.cacheHitRate), hint: 'unchanged code reused' },
+    { label: 'Tokens saved', value: formatNumber(analytics.tokensSaved), hint: 'via diff-level caching' },
+    { label: 'Avg review time', value: formatDuration(analytics.avgLatencyMs), hint: 'webhook to posted review' },
+    { label: 'Repositories', value: `${connectedRepos.length}/${reposQuery.data.length}`, hint: 'connected & reviewing' },
   ];
 
   const severityData = [
     { name: 'Critical', value: analytics.criticalCount, color: '#ef4444' },
     { name: 'Warning', value: analytics.warningCount, color: '#f59e0b' },
-    { name: 'Suggestion', value: analytics.suggestionCount, color: '#0ea5e9' },
+    { name: 'Suggestion', value: analytics.suggestionCount, color: '#22c55e' },
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Overview</h1>
+        <h1 className="text-xl font-semibold tracking-tight">Overview</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Review volume, findings by severity, and what the cache is saving you.
         </p>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        {stats.map(({ label, value, hint, icon: Icon, tone }) => (
-          <Card key={label} className="p-4 sm:p-5">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{label}</p>
-              <span className={cn('grid h-8 w-8 shrink-0 place-items-center rounded-lg', tone)}>
-                <Icon className="h-4 w-4" />
-              </span>
-            </div>
-            <p className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">{value}</p>
-            <p className="mt-0.5 truncate text-[13px] text-muted-foreground">{hint}</p>
-          </Card>
+      <dl className="grid grid-cols-2 border-y border-border sm:grid-cols-4">
+        {stats.map(({ label, value, hint }, i) => (
+          <div key={label} className={cn('px-4 py-4', i % 4 !== 0 && 'sm:border-l sm:border-border', i >= 4 && 'border-t border-border', i % 2 === 1 && 'border-l border-border sm:border-l')}>
+            <dt className="font-mono text-[11px] text-muted-foreground">{label}</dt>
+            <dd className="mt-1 font-mono text-2xl font-medium tabular-nums tracking-tight">{value}</dd>
+            <dd className="mt-0.5 truncate text-xs text-muted-foreground">{hint}</dd>
+          </div>
         ))}
-      </div>
+      </dl>
 
       <Suspense
         fallback={
@@ -166,16 +146,16 @@ export function Overview() {
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="overflow-hidden lg:col-span-2">
-          <div className="flex items-center gap-2 border-b border-border px-5 py-4">
-            <h2 className="text-base font-bold">Recent reviews</h2>
-            <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-bold text-muted-foreground">{reviews.length}</span>
+          <div className="flex items-center gap-2 border-b border-border px-4 py-3">
+            <h2 className="text-sm font-semibold">Recent reviews</h2>
+            <span className="font-mono text-xs text-muted-foreground">{reviews.length}</span>
           </div>
           {reviews.length === 0 ? (
             <EmptyState
               title="No reviews yet"
               description="Connect a repository and open a pull request — the first review will land here."
               action={
-                <Link to="/app/repos" className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition hover:brightness-110">
+                <Link to="/app/repos" className="inline-flex items-center gap-2 rounded-md bg-foreground px-4 py-2 text-sm font-medium text-background transition hover:opacity-85">
                   Connect a repository <ArrowRight className="h-4 w-4" />
                 </Link>
               }
@@ -190,9 +170,9 @@ export function Overview() {
         </Card>
 
         <Card className="overflow-hidden">
-          <div className="flex items-center gap-2 border-b border-border px-5 py-4">
-            <h2 className="text-base font-bold">Repositories</h2>
-            <Link to="/app/repos" className="ml-auto inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline dark:text-violet-300">
+          <div className="flex items-center gap-2 border-b border-border px-4 py-3">
+            <h2 className="text-sm font-semibold">Repositories</h2>
+            <Link to="/app/repos" className="ml-auto inline-flex items-center gap-1 text-sm font-medium hover:underline hover:underline-offset-4">
               Manage <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
@@ -201,16 +181,16 @@ export function Overview() {
           ) : (
             <ul className="divide-y divide-border">
               {reposQuery.data.map((repo) => (
-                <li key={repo.id} className="px-5 py-3.5">
-                  <p className="flex items-center gap-2 text-sm font-bold">
+                <li key={repo.id} className="px-4 py-3">
+                  <p className="flex items-center gap-2 text-sm font-medium">
                     <FolderGit2 className="h-4 w-4 shrink-0 text-muted-foreground" />
                     <span className="truncate font-mono text-[13px]">{repo.fullName}</span>
                     <span
                       className={cn(
-                        'ml-auto shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold',
+                        'ml-auto shrink-0 font-mono text-[11px]',
                         repo.isConnected
-                          ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
-                          : 'bg-muted text-muted-foreground',
+                          ? 'text-primary'
+                          : 'text-muted-foreground',
                       )}
                     >
                       {repo.isConnected ? 'Connected' : 'Not connected'}
