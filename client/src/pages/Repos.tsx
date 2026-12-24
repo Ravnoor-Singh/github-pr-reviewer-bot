@@ -17,7 +17,7 @@ import { api } from '../lib/api';
 import { cn, timeAgo } from '../lib/format';
 import type { Repo, RepoRules } from '../lib/types';
 import { RulesModal } from '../components/RulesModal';
-import { Button, Card, EmptyState, ErrorState, PageSkeleton, Toggle } from '../components/ui';
+import { Button, EmptyState, ErrorState, PageSkeleton, Toggle } from '../components/ui';
 
 type Filter = 'all' | 'connected' | 'disconnected';
 
@@ -110,32 +110,32 @@ export function Repos() {
     null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-end gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Repositories</h1>
+          <h1 className="text-xl font-semibold tracking-tight">Repositories</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Connect a repo to install the webhook and start auto-reviewing pull requests.
           </p>
         </div>
-        <span className="ml-auto rounded-full bg-muted px-3 py-1 text-sm font-bold text-muted-foreground">
+        <span className="ml-auto font-mono text-[11px] text-muted-foreground">
           {repos.filter((r) => r.isConnected).length} of {repos.length} connected
         </span>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2">
         <label className="relative min-w-[220px] flex-1 sm:max-w-sm">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search repositories…"
             aria-label="Search repositories"
-            className="w-full rounded-xl border border-input bg-card py-2.5 pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-ring"
+            className="h-9 w-full rounded-md border border-input bg-card pl-8 pr-3 text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-ring"
           />
         </label>
-        <div className="flex rounded-xl border border-border bg-card p-1" role="tablist" aria-label="Filter repositories">
+        <div className="flex divide-x divide-border rounded-md border border-border bg-card" role="tablist" aria-label="Filter repositories">
           {FILTERS.map(({ value, label }) => (
             <button
               key={value}
@@ -144,8 +144,8 @@ export function Repos() {
               aria-selected={filter === value}
               onClick={() => setFilter(value)}
               className={cn(
-                'rounded-lg px-3 py-1.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                filter === value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
+                'px-3 py-1.5 text-[13px] font-medium transition first:rounded-l-md last:rounded-r-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                filter === value ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
               )}
             >
               {label}
@@ -155,9 +155,9 @@ export function Repos() {
       </div>
 
       {actionError && (
-        <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-700 dark:text-red-300">
+        <p role="alert" className="rounded-md border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-sm text-red-700 dark:text-red-300">
           {actionError}
-          <button type="button" onClick={() => setActionError(null)} className="ml-3 font-bold underline underline-offset-4">
+          <button type="button" onClick={() => setActionError(null)} className="ml-3 font-medium underline underline-offset-4">
             Dismiss
           </button>
         </p>
@@ -166,14 +166,14 @@ export function Repos() {
       {reposQuery.isLoading ? (
         <PageSkeleton />
       ) : reposQuery.isError ? (
-        <Card>
+        <section className="rounded-lg border border-border bg-card text-card-foreground">
           <ErrorState
             message={reposQuery.error instanceof Error ? reposQuery.error.message : 'Could not load repositories.'}
             onRetry={() => void reposQuery.refetch()}
           />
-        </Card>
+        </section>
       ) : visible.length === 0 ? (
-        <Card>
+        <section className="rounded-lg border border-border bg-card text-card-foreground">
           <EmptyState
             title={repos.length === 0 ? 'No repositories found' : 'Nothing matches that search'}
             description={
@@ -195,44 +195,36 @@ export function Repos() {
               ) : undefined
             }
           />
-        </Card>
+        </section>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <section className="divide-y divide-border rounded-lg border border-border bg-card text-card-foreground">
           {visible.map((repo) => {
             const busy = busyId === repo.id;
             const confirming = confirmingId === repo.id;
             return (
-              <Card key={repo.id} className="flex flex-col p-5">
-                <div className="flex items-start gap-3">
-                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary dark:text-violet-300">
-                    <FolderGit2 className="h-5 w-5" />
-                  </span>
+              <article key={repo.id} className="px-4 py-3.5">
+                <div className="flex items-start gap-2.5">
+                  <FolderGit2 className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-2">
                       <a
                         href={repo.htmlUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="truncate font-mono text-[15px] font-bold text-foreground hover:text-primary dark:hover:text-violet-300"
+                        className="truncate font-mono text-sm font-medium text-foreground hover:text-primary"
                       >
                         {repo.fullName}
                       </a>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-bold text-muted-foreground">
+                      <span className="inline-flex items-center gap-1 rounded-sm border border-border px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
                         {repo.isPrivate ? <Lock className="h-3 w-3" /> : <Globe className="h-3 w-3" />}
                         {repo.isPrivate ? 'Private' : 'Public'}
                       </span>
-                      <span
-                        className={cn(
-                          'rounded-full px-2 py-0.5 text-[11px] font-bold',
-                          repo.isConnected
-                            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
-                            : 'bg-muted text-muted-foreground',
-                        )}
-                      >
+                      <span className="inline-flex items-center gap-1.5 rounded-sm border border-border px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                        <span className={cn('h-1.5 w-1.5 rounded-full', repo.isConnected ? 'bg-primary' : 'bg-muted-foreground/40')} />
                         {repo.isConnected ? 'Connected' : 'Not connected'}
                       </span>
                     </p>
-                    <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] text-muted-foreground">
+                    <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-muted-foreground">
                       <span className="inline-flex items-center gap-1">
                         <GitBranch className="h-3.5 w-3.5" /> {repo.defaultBranch}
                       </span>
@@ -247,91 +239,93 @@ export function Repos() {
                     target="_blank"
                     rel="noreferrer"
                     aria-label={`Open ${repo.fullName} on GitHub`}
-                    className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                    className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground"
                   >
                     <ExternalLink className="h-4 w-4" />
                   </a>
                 </div>
 
-                <dl className="mt-4 grid grid-cols-4 gap-2 text-center">
-                  {[
-                    { label: 'Reviews', value: repo.stats.totalReviews, tone: 'text-foreground' },
-                    { label: 'Critical', value: repo.stats.criticalCount ?? 0, tone: 'text-red-600 dark:text-red-400' },
-                    { label: 'Warnings', value: repo.stats.warningCount ?? 0, tone: 'text-amber-700 dark:text-amber-400' },
-                    { label: 'Suggestions', value: repo.stats.suggestionCount ?? 0, tone: 'text-sky-700 dark:text-sky-400' },
-                  ].map((stat) => (
-                    <div key={stat.label} className="rounded-xl bg-muted/60 px-2 py-2.5">
-                      <dd className={cn('text-lg font-extrabold leading-none', stat.tone)}>{stat.value}</dd>
-                      <dt className="mt-1 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">{stat.label}</dt>
+                <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-3">
+                  <dl className="flex items-center gap-5">
+                    {[
+                      { label: 'Reviews', value: repo.stats.totalReviews, tone: 'text-foreground' },
+                      { label: 'Critical', value: repo.stats.criticalCount ?? 0, tone: 'text-red-600 dark:text-red-400' },
+                      { label: 'Warnings', value: repo.stats.warningCount ?? 0, tone: 'text-amber-700 dark:text-amber-400' },
+                      { label: 'Suggestions', value: repo.stats.suggestionCount ?? 0, tone: 'text-primary' },
+                    ].map((stat) => (
+                      <div key={stat.label} className="flex items-baseline gap-1.5">
+                        <dd className={cn('font-mono text-sm font-medium leading-none', stat.tone)}>{stat.value}</dd>
+                        <dt className="text-[11px] text-muted-foreground">{stat.label}</dt>
+                      </div>
+                    ))}
+                  </dl>
+
+                  <div className="flex items-center gap-2.5">
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-medium leading-tight">Auto-review</p>
+                      <p className="text-[11px] leading-tight text-muted-foreground">
+                        {repo.reviewEnabled ? 'New PRs are reviewed automatically' : 'Reviews are paused for this repo'}
+                      </p>
                     </div>
-                  ))}
-                </dl>
-
-                <div className="mt-4 flex items-center gap-3 rounded-xl border border-border bg-background/60 px-3.5 py-2.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold">Auto-review</p>
-                    <p className="truncate text-[13px] text-muted-foreground">
-                      {repo.reviewEnabled ? 'New PRs are reviewed automatically' : 'Reviews are paused for this repo'}
-                    </p>
+                    <Toggle
+                      checked={repo.reviewEnabled}
+                      disabled={isDemo || busy || !repo.isConnected}
+                      label={`Auto-review for ${repo.fullName}`}
+                      onChange={(next) => {
+                        setActionError(null);
+                        patchMutation.mutate({ id: repo.id, reviewEnabled: next });
+                      }}
+                    />
                   </div>
-                  <Toggle
-                    checked={repo.reviewEnabled}
-                    disabled={isDemo || busy || !repo.isConnected}
-                    label={`Auto-review for ${repo.fullName}`}
-                    onChange={(next) => {
-                      setActionError(null);
-                      patchMutation.mutate({ id: repo.id, reviewEnabled: next });
-                    }}
-                  />
-                </div>
 
-                <div className="mt-4 flex flex-wrap items-center gap-2 pt-1">
-                  <Button variant="secondary" onClick={() => setRulesRepoId(repo.id)}>
-                    <SlidersHorizontal className="h-4 w-4" /> Review rules
-                  </Button>
-                  {repo.isConnected ? (
-                    confirming ? (
-                      <>
-                        <span className="text-sm font-medium text-muted-foreground">Disconnect & remove webhook?</span>
+                  <div className="ml-auto flex flex-wrap items-center gap-2">
+                    <Button variant="secondary" onClick={() => setRulesRepoId(repo.id)}>
+                      <SlidersHorizontal className="h-4 w-4" /> Review rules
+                    </Button>
+                    {repo.isConnected ? (
+                      confirming ? (
+                        <>
+                          <span className="text-sm text-muted-foreground">Disconnect & remove webhook?</span>
+                          <Button
+                            variant="danger"
+                            disabled={isDemo || busy}
+                            onClick={() => disconnectMutation.mutate(repo.id)}
+                          >
+                            {busy ? 'Disconnecting…' : 'Yes, disconnect'}
+                          </Button>
+                          <Button variant="ghost" onClick={() => setConfirmingId(null)}>
+                            Keep
+                          </Button>
+                        </>
+                      ) : (
                         <Button
                           variant="danger"
                           disabled={isDemo || busy}
-                          onClick={() => disconnectMutation.mutate(repo.id)}
+                          title={isDemo ? 'Disabled in demo mode' : undefined}
+                          onClick={() => setConfirmingId(repo.id)}
                         >
-                          {busy ? 'Disconnecting…' : 'Yes, disconnect'}
+                          <Unlink className="h-4 w-4" /> Disconnect
                         </Button>
-                        <Button variant="ghost" onClick={() => setConfirmingId(null)}>
-                          Keep
-                        </Button>
-                      </>
+                      )
                     ) : (
                       <Button
-                        variant="danger"
                         disabled={isDemo || busy}
-                        title={isDemo ? 'Disabled in demo mode' : undefined}
-                        onClick={() => setConfirmingId(repo.id)}
+                        title={isDemo ? 'Disabled in demo mode — sign in with GitHub to connect' : undefined}
+                        onClick={() => {
+                          setActionError(null);
+                          connectMutation.mutate(repo.id);
+                        }}
                       >
-                        <Unlink className="h-4 w-4" /> Disconnect
+                        <Link2 className="h-4 w-4" /> {busy ? 'Connecting…' : 'Connect repository'}
                       </Button>
-                    )
-                  ) : (
-                    <Button
-                      disabled={isDemo || busy}
-                      title={isDemo ? 'Disabled in demo mode — sign in with GitHub to connect' : undefined}
-                      onClick={() => {
-                        setActionError(null);
-                        connectMutation.mutate(repo.id);
-                      }}
-                    >
-                      <Link2 className="h-4 w-4" /> {busy ? 'Connecting…' : 'Connect repository'}
-                    </Button>
-                  )}
-                  {isDemo && <span className="text-xs font-medium text-muted-foreground">Read-only in demo mode</span>}
+                    )}
+                    {isDemo && <span className="text-xs text-muted-foreground">Read-only in demo mode</span>}
+                  </div>
                 </div>
-              </Card>
+              </article>
             );
           })}
-        </div>
+        </section>
       )}
 
       {rulesRepo && (
