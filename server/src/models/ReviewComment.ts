@@ -22,6 +22,7 @@ const schema = new Schema<IReviewComment>({
   isDemo: { type: Boolean, default: false },
 }, { timestamps: true, collection: "reviewComments" });
 schema.index({ reviewRunId: 1, severity: 1, filePath: 1, line: 1 });
+schema.index({ reviewRunId: 1, filePath: 1, line: 1 }); // detail view sort
 schema.index({ ownerId: 1, severity: 1, createdAt: -1 });
 schema.index({ repositoryId: 1, severity: 1, createdAt: -1 });
 export const ReviewComment = model<IReviewComment>("ReviewComment", schema);
