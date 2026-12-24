@@ -7,31 +7,39 @@ import { listUserRepos, createWebhook, deleteWebhook } from "../services/github"
 import { env } from "../config/env";
 import { notFound, badRequest } from "../utils/errors";
 import { logger } from "../utils/logger";
+import { setPrivateCache } from "../utils/http";
+
+const MAX_REPOS = 500;
 
 function serialize(r: IRepository & { _id: unknown }) {
+  // Whitelist: webhookId and ownerId are internal and never leave the server.
   return { id: String(r._id), githubRepoId: r.githubRepoId, ownerLogin: r.ownerLogin, name: r.name,
     fullName: r.fullName, isPrivate: r.isPrivate, defaultBranch: r.defaultBranch, htmlUrl: r.htmlUrl,
     isConnected: r.isConnected, reviewEnabled: r.reviewEnabled, webhookStatus: r.webhookStatus,
     lastWebhookAt: r.lastWebhookAt, rules: r.rules, stats: r.stats, isDemo: r.isDemo };
 }
 async function ownerToken(userId: string): Promise<string> {
-  const user = await User.findById(userId).select("+githubAccessToken");
+  const user = await User.findById(userId).select("+githubAccessToken").lean();
   if (!user?.githubAccessToken) throw badRequest("GitHub token missing — sign in again");
   return decryptToken(user.githubAccessToken);
 }
 
 export async function listRepos(req: Request, res: Response): Promise<void> {
   if (req.user!.isDemo) {
-    const repos = await Repository.find({ isDemo: true }).sort({ updatedAt: -1 }).lean();
+    const repos = await Repository.find({ isDemo: true }).sort({ updatedAt: -1 }).limit(MAX_REPOS).lean();
+    setPrivateCache(res, 60);
     res.json({ data: repos.map(serialize), total: repos.length }); return;
   }
+  // Ownership scope: only repos whose ownerId is the caller.
   const [connected, ghRepos] = await Promise.all([
-    Repository.find({ ownerId: req.user!.id }).lean(),
+    Repository.find({ ownerId: req.user!.id, isDemo: false })
+      .sort({ updatedAt: -1 }).limit(MAX_REPOS).lean(),
     listUserRepos(await ownerToken(req.user!.id)).catch((err: Error) => {
       logger.warn("GitHub repo list failed", { message: err.message }); return [];
     }),
   ]);
   const byGhId = new Map(connected.map((r) => [r.githubRepoId, r]));
+  const ghIds = new Set(ghRepos.map((g) => g.id));
   const merged = ghRepos.map((g) => {
     const existing = byGhId.get(g.id);
     if (existing) return serialize(existing);
@@ -40,12 +48,14 @@ export async function listRepos(req: Request, res: Response): Promise<void> {
       isConnected: false, reviewEnabled: true, webhookStatus: "unknown" as const, lastWebhookAt: null,
       rules: null, stats: null, isDemo: false };
   });
-  for (const r of connected) if (!ghRepos.some((g) => g.id === r.githubRepoId)) merged.push(serialize(r));
-  res.json({ data: merged, total: merged.length });
+  for (const r of connected) if (!ghIds.has(r.githubRepoId)) merged.push(serialize(r));
+  res.json({ data: merged.slice(0, MAX_REPOS), total: Math.min(merged.length, MAX_REPOS) });
 }
 
 export async function connectRepo(req: Request, res: Response): Promise<void> {
   const token = await ownerToken(req.user!.id);
+  // Resolve against the caller's own GitHub repos only — a repo the caller
+  // cannot access on GitHub can never be connected under their account.
   const ghRepos = await listUserRepos(token);
   const param = req.params["repoId"]!;
   const gh = ghRepos.find((g) => String(g.id) === param.replace(/^gh-/, "") || g.full_name === param);
@@ -66,7 +76,7 @@ export async function connectRepo(req: Request, res: Response): Promise<void> {
     { ownerId: req.user!.id, githubRepoId: gh.id },
     { $set: { ownerLogin: gh.owner.login, name: gh.name, fullName: gh.full_name, isPrivate: gh.private,
       defaultBranch: gh.default_branch, htmlUrl: gh.html_url, isConnected: true, disconnectedAt: null,
-      lastSyncedAt: new Date(), webhookStatus, ...(webhookId ? { webhookId } : {}) } },
+      lastSyncedAt: new Date(), webhookStatus, isDemo: false, ...(webhookId ? { webhookId } : {}) } },
     { upsert: true, new: true }).lean();
   res.status(201).json({ data: serialize(repo) });
 }
@@ -75,15 +85,17 @@ export async function patchRepo(req: Request, res: Response): Promise<void> {
   const body = req.body as { reviewEnabled?: boolean; rules?: Record<string, unknown> };
   const update: Record<string, unknown> = {};
   if (body.reviewEnabled !== undefined) update["reviewEnabled"] = body.reviewEnabled;
+  // Body is Zod-validated with .strict(), so rule keys are a fixed allowlist.
   if (body.rules) for (const [k, v] of Object.entries(body.rules)) update[`rules.${k}`] = v;
   const repo = await Repository.findOneAndUpdate(
-    { _id: req.params["repoId"], ownerId: req.user!.id }, { $set: update }, { new: true }).lean();
+    { _id: req.params["repoId"], ownerId: req.user!.id, isDemo: false },
+    { $set: update }, { new: true, runValidators: true }).lean();
   if (!repo) throw notFound("Repository not found");
   res.json({ data: serialize(repo) });
 }
 
 export async function disconnectRepo(req: Request, res: Response): Promise<void> {
-  const repo = await Repository.findOne({ _id: req.params["repoId"], ownerId: req.user!.id });
+  const repo = await Repository.findOne({ _id: req.params["repoId"], ownerId: req.user!.id, isDemo: false });
   if (!repo) throw notFound("Repository not found");
   if (repo.webhookId) {
     try { await deleteWebhook(await ownerToken(req.user!.id), repo.ownerLogin, repo.name, repo.webhookId); }
