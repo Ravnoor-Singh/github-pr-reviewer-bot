@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { DEMO_CHANGE_EVENT, api, isBundledDemoMode } from '../lib/api';
+import { DEMO_CHANGE_EVENT, SESSION_EXPIRED_EVENT, api, isBundledDemoMode } from '../lib/api';
 import type { User } from '../lib/types';
 
 interface AuthContextValue {
@@ -19,6 +20,8 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [bundledDemo, setBundledDemo] = useState<boolean>(() => isBundledDemoMode());
 
   useEffect(() => {
@@ -31,16 +34,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Session expired mid-use (a data request came back 401): drop the cached
+  // user and every data query so the previous account's repos/reviews cannot
+  // bleed into the next session, then send the user back to landing/login.
+  useEffect(() => {
+    const onSessionExpired = () => {
+      if (isBundledDemoMode()) return;
+      queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'auth' });
+      queryClient.setQueryData(['auth', 'me', false], null);
+      if (pathname.startsWith('/app')) navigate('/?session=expired', { replace: true });
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
+  }, [navigate, pathname, queryClient]);
+
   const meQuery = useQuery({
     queryKey: ['auth', 'me', bundledDemo],
     queryFn: () => api.getMe(),
     retry: false,
     staleTime: 60_000,
+    // Revalidate the session when the tab regains focus so an expired
+    // session is caught (and routed to landing) instead of failing later.
+    refetchOnWindowFocus: true,
   });
 
   const loginDemo = useCallback(async (): Promise<User> => {
     const user = await api.loginDemo();
     setBundledDemo(isBundledDemoMode());
+    // Never show a previous account's cached data inside the demo.
+    queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'auth' });
     queryClient.setQueryData(['auth', 'me', isBundledDemoMode()], user);
     await queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
     return user;
