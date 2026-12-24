@@ -111,9 +111,9 @@ Tone: direct and concise. Focus on security first, then correctness.
 | `MONGODB_URI` | MongoDB Atlas connection string |
 | `JWT_SECRET` | Random 32+ char string for session JWTs |
 | `TOKEN_ENCRYPTION_KEY` | Base64 32-byte AES-256-GCM key |
-| `COOKIE_SAMESITE` | `lax` locally, `none` for cross-origin production |
+| `COOKIE_SAMESITE` | `lax` (production is same-origin via the Vercel `/api` proxy; `none` only for legacy direct cross-site) |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | GitHub OAuth App credentials |
-| `GITHUB_CALLBACK_URL` | `https://your-api.example.com/api/auth/github/callback` |
+| `GITHUB_CALLBACK_URL` | `https://your-client.vercel.app/api/auth/github/callback` (through the proxy, so the session cookie lands on the client domain) |
 | `GITHUB_WEBHOOK_SECRET` | Secret used to verify webhook HMAC |
 | `PUBLIC_API_URL` | Public server URL (webhook target) |
 | `LLM_PROVIDER` | `gemini` / `anthropic` / `openai` |
@@ -127,7 +127,7 @@ Generate the encryption key:
 
 | Variable | Purpose |
 |---|---|
-| `VITE_API_BASE_URL` | API base URL, e.g. `https://your-api.example.com` |
+| `VITE_API_BASE_URL` | Local-dev API base URL only; production builds ignore it and call `/api/*` same-origin (Vercel rewrite proxy) |
 
 ## Scripts
 
@@ -147,14 +147,18 @@ Generate the encryption key:
    network access from your server host.
 2. **Server → Render / Railway** — root `server/`, build `npm run build`,
    start `npm start` (a `render.yaml` blueprint is included). Set all server
-   env vars, `NODE_ENV=production`, `COOKIE_SAMESITE=none`,
+   env vars, `NODE_ENV=production`, `COOKIE_SAMESITE=lax`,
    `CLIENT_URL=https://your-client.vercel.app`,
-   `PUBLIC_API_URL=https://your-api.onrender.com`.
-3. **Client → Vercel** — import the repo, Root Directory `client`
-   (`client/vercel.json` sets Vite build + SPA rewrite), env
-   `VITE_API_BASE_URL=https://your-api.onrender.com`.
+   `GITHUB_CALLBACK_URL=https://your-client.vercel.app/api/auth/github/callback`,
+   `PUBLIC_API_URL=https://your-api.onrender.com` (webhooks stay direct).
+3. **Client → Vercel** — import the repo, Root Directory `client`.
+   `client/vercel.json` rewrites `/api/*` to the Render API (same-origin
+   proxy — this is what keeps the session cookie first-party; direct
+   cross-site calls to onrender.com lose the cookie in Chrome) plus the SPA
+   rewrite. No `VITE_API_BASE_URL` needed in production.
 4. **GitHub OAuth App** — callback URL
-   `https://your-api.onrender.com/api/auth/github/callback`.
+   `https://your-client.vercel.app/api/auth/github/callback` (the proxied
+   URL, not the Render URL).
 5. Connect a repo from the dashboard; webhooks are created automatically.
 
 ## Security notes
