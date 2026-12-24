@@ -4,10 +4,25 @@ import { AlertOctagon } from 'lucide-react';
 
 interface Props {
   children: ReactNode;
+  /** When any of these change (e.g. the route), a caught error is cleared. */
+  resetKeys?: unknown[];
+  /** Render inside the app shell instead of taking over the full screen. */
+  compact?: boolean;
 }
 
 interface State {
   error: Error | null;
+}
+
+/**
+ * A failed lazy-chunk load (usually a stale tab after a new deploy) cannot be
+ * recovered by re-rendering: React caches the rejected import. Only a reload
+ * fetches the fresh chunk manifest.
+ */
+function isChunkLoadError(error: Error): boolean {
+  return /dynamically imported module|loading chunk|chunkloaderror|importing a module script failed/i.test(
+    `${error.name} ${error.message}`,
+  );
 }
 
 export class ErrorBoundary extends Component<Props, State> {
@@ -21,25 +36,43 @@ export class ErrorBoundary extends Component<Props, State> {
     console.error('ReviewBot UI error', error, info.componentStack);
   }
 
+  componentDidUpdate(prevProps: Props): void {
+    if (!this.state.error) return;
+    const prevKeys = prevProps.resetKeys ?? [];
+    const nextKeys = this.props.resetKeys ?? [];
+    const keysChanged =
+      prevKeys.length !== nextKeys.length || prevKeys.some((key, index) => !Object.is(key, nextKeys[index]));
+    if (keysChanged) this.setState({ error: null });
+  }
+
   render(): ReactNode {
     if (!this.state.error) return this.props.children;
+    const chunkError = isChunkLoadError(this.state.error);
     return (
-      <div className="grid min-h-screen place-items-center bg-background px-6 text-foreground">
+      <div
+        className={
+          this.props.compact
+            ? 'grid min-h-[50vh] place-items-center px-6 text-foreground'
+            : 'grid min-h-screen place-items-center bg-background px-6 text-foreground'
+        }
+      >
         <div className="max-w-md text-center" role="alert">
           <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-red-500/10 text-red-500">
             <AlertOctagon className="h-7 w-7" />
           </span>
           <h1 className="mt-5 text-xl font-bold">The review console hit a snag</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            {this.state.error.message || 'An unexpected error occurred while rendering this page.'}
+            {chunkError
+              ? 'A new version of ReviewBot was deployed while this tab was open. Reload to pick it up.'
+              : this.state.error.message || 'An unexpected error occurred while rendering this page.'}
           </p>
           <div className="mt-6 flex justify-center gap-3">
             <button
               type="button"
-              onClick={() => this.setState({ error: null })}
+              onClick={() => (chunkError ? window.location.reload() : this.setState({ error: null }))}
               className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition hover:brightness-110"
             >
-              Try again
+              {chunkError ? 'Reload page' : 'Try again'}
             </button>
             <button
               type="button"
