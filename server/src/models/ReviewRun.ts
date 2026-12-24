@@ -47,4 +47,7 @@ schema.index({ repositoryId: 1, prNumber: 1, createdAt: -1 });
 schema.index({ ownerId: 1, status: 1, createdAt: -1 });
 schema.index({ jobId: 1 }, { unique: true });
 schema.index({ isDemo: 1, createdAt: -1 });
+// Analytics aggregation match (owner/demo + completed), list severity filter.
+schema.index({ ownerId: 1, isDemo: 1, status: 1, createdAt: -1 });
+schema.index({ isDemo: 1, status: 1, createdAt: -1 });
 export const ReviewRun = model<IReviewRun>("ReviewRun", schema);
