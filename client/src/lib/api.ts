@@ -151,7 +151,9 @@ export const api = {
   async getMe(): Promise<User | null> {
     if (isBundledDemoMode()) return (await loadDemoData()).demoUser;
     try {
-      return await request<User>('/api/auth/me', undefined, DEMO_READ_TIMEOUT_MS);
+      // Generous timeout: free-tier API cold starts exceed the demo-read budget,
+      // and timing out here would falsely render a signed-in user as signed out.
+      return await request<User>('/api/auth/me', undefined, WRITE_TIMEOUT_MS);
     } catch (error) {
       if (error instanceof ApiError && (error.status === 401 || error.status === 403)) return null;
       if (isConnectivityFailure(error)) return null;
