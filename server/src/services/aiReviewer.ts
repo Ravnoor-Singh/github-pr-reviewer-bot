@@ -77,58 +77,109 @@ function fallbackOutput(): LlmOutput {
   };
 }
 
-async function callLlm(prompt: string): Promise<{ text: string; promptTokens: number; completionTokens: number }> {
-  if (!env.LLM_API_KEY) throw new Error("LLM_API_KEY is not configured — set it in server/.env to enable AI reviews");
+export type LlmProvider = "gemini" | "anthropic" | "openai";
+/** Resolved LLM credentials for one review: user's BYOK key or server env. */
+export interface LlmConfig { provider: LlmProvider; apiKey: string; model: string; fallbackModel?: string | null; }
+export function serverLlmConfig(): LlmConfig {
+  return { provider: env.LLM_PROVIDER, apiKey: env.LLM_API_KEY ?? "", model: env.LLM_MODEL,
+    fallbackModel: env.LLM_FALLBACK_MODEL };
+}
+
+export class LlmHttpError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+type LlmResponse = { text: string; promptTokens: number; completionTokens: number; model: string };
+
+async function callLlmOnce(prompt: string, config: LlmConfig, model: string): Promise<LlmResponse> {
+  if (!config.apiKey) throw new Error("No LLM API key configured — add your own key in Settings or set LLM_API_KEY on the server");
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 90000);
   try {
-    if (env.LLM_PROVIDER === "gemini") {
+    if (config.provider === "gemini") {
       // API key in a header, never in the URL (URLs end up in logs).
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(env.LLM_MODEL)}:generateContent`, {
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
           method: "POST", signal: controller.signal,
-          headers: { "Content-Type": "application/json", "x-goog-api-key": env.LLM_API_KEY },
+          headers: { "Content-Type": "application/json", "x-goog-api-key": config.apiKey },
           body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }],
             generationConfig: { responseMimeType: "application/json", temperature: 0.2 } }) });
-      if (!res.ok) throw new Error(`Gemini API ${res.status}: ${redactString((await res.text()).slice(0, 300))}`);
+      if (!res.ok) throw new LlmHttpError(res.status, `Gemini API ${res.status}: ${redactString((await res.text()).slice(0, 300)).split(config.apiKey).join("[REDACTED]")}`);
       const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[];
         usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number } };
       return { text: data.candidates?.[0]?.content?.parts?.[0]?.text ?? "",
         promptTokens: data.usageMetadata?.promptTokenCount ?? 0,
-        completionTokens: data.usageMetadata?.candidatesTokenCount ?? 0 };
+        completionTokens: data.usageMetadata?.candidatesTokenCount ?? 0, model };
     }
-    if (env.LLM_PROVIDER === "anthropic") {
+    if (config.provider === "anthropic") {
       const res = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST", signal: controller.signal,
-        headers: { "Content-Type": "application/json", "x-api-key": env.LLM_API_KEY, "anthropic-version": "2023-06-01" },
-        body: JSON.stringify({ model: env.LLM_MODEL, max_tokens: 4096, temperature: 0.2,
+        headers: { "Content-Type": "application/json", "x-api-key": config.apiKey, "anthropic-version": "2023-06-01" },
+        body: JSON.stringify({ model, max_tokens: 4096, temperature: 0.2,
           messages: [{ role: "user", content: prompt }] }) });
-      if (!res.ok) throw new Error(`Anthropic API ${res.status}: ${redactString((await res.text()).slice(0, 300))}`);
+      if (!res.ok) throw new LlmHttpError(res.status, `Anthropic API ${res.status}: ${redactString((await res.text()).slice(0, 300)).split(config.apiKey).join("[REDACTED]")}`);
       const data = (await res.json()) as { content?: { text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number } };
       return { text: data.content?.[0]?.text ?? "", promptTokens: data.usage?.input_tokens ?? 0,
-        completionTokens: data.usage?.output_tokens ?? 0 };
+        completionTokens: data.usage?.output_tokens ?? 0, model };
     }
     const res = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST", signal: controller.signal,
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.LLM_API_KEY}` },
-      body: JSON.stringify({ model: env.LLM_MODEL, max_tokens: 4096, temperature: 0.2,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.apiKey}` },
+      body: JSON.stringify({ model, max_tokens: 4096, temperature: 0.2,
         response_format: { type: "json_object" },
         messages: [{ role: "user", content: prompt }] }) });
-    if (!res.ok) throw new Error(`OpenAI API ${res.status}: ${redactString((await res.text()).slice(0, 300))}`);
+    if (!res.ok) throw new LlmHttpError(res.status, `OpenAI API ${res.status}: ${redactString((await res.text()).slice(0, 300)).split(config.apiKey).join("[REDACTED]")}`);
     const data = (await res.json()) as { choices?: { message?: { content?: string } }[];
       usage?: { prompt_tokens?: number; completion_tokens?: number } };
     return { text: data.choices?.[0]?.message?.content ?? "", promptTokens: data.usage?.prompt_tokens ?? 0,
-      completionTokens: data.usage?.completion_tokens ?? 0 };
+      completionTokens: data.usage?.completion_tokens ?? 0, model };
   } finally { clearTimeout(timer); }
 }
 
-export interface ReviewResult { output: LlmOutput; cacheHit: boolean; tokensSaved: number;
-  promptTokens: number; completionTokens: number; latencyMs: number; }
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export async function reviewDiff(diff: string, rules: string): Promise<ReviewResult> {
+/**
+ * Primary model first; on 404 (model retired/unknown) or 503 (overloaded,
+ * e.g. Gemini "high demand") retry with LLM_FALLBACK_MODEL after a backoff,
+ * then once more with a longer backoff. Other errors propagate immediately.
+ */
+async function callLlm(prompt: string, config: LlmConfig): Promise<LlmResponse> {
+  const fallback = config.fallbackModel?.trim();
+  const models = fallback && fallback !== config.model
+    ? [config.model, fallback, fallback]
+    : [config.model, config.model, config.model];
+  let lastError: unknown;
+  for (let attempt = 0; attempt < models.length; attempt++) {
+    try {
+      return await callLlmOnce(prompt, config, models[attempt]!);
+    } catch (err) {
+      lastError = err;
+      const status = err instanceof LlmHttpError ? err.status : null;
+      if ((status !== 404 && status !== 503) || attempt === models.length - 1) throw err;
+      const delayMs = env.LLM_RETRY_DELAY_MS * 3 ** attempt;
+      logger.warn("LLM model unavailable; retrying with fallback", {
+        provider: config.provider, model: models[attempt], status,
+        nextModel: models[attempt + 1], delayMs });
+      if (delayMs > 0) await sleep(delayMs);
+    }
+  }
+  throw lastError;
+}
+
+/** Tiny live call to verify a key/model; returns the model that answered. */
+export async function testLlmConnection(config: LlmConfig): Promise<{ provider: LlmProvider; model: string }> {
+  const res = await callLlm('Respond with ONLY valid JSON: {"ok":true}', config);
+  return { provider: config.provider, model: res.model };
+}
+
+export interface ReviewResult { output: LlmOutput; cacheHit: boolean; tokensSaved: number;
+  promptTokens: number; completionTokens: number; latencyMs: number;
+  llmProvider: LlmProvider; llmModel: string; }
+
+export async function reviewDiff(diff: string, rules: string, config: LlmConfig = serverLlmConfig()): Promise<ReviewResult> {
   const started = Date.now();
   const prompt = buildPrompt(diff, rules);
-  const cacheKey = sha256Hex(diff + "\n" + rules + "\n" + env.LLM_PROVIDER + "\n" + env.LLM_MODEL + "\n" + PROMPT_VERSION);
+  const cacheKey = sha256Hex(diff + "\n" + rules + "\n" + config.provider + "\n" + config.model + "\n" + PROMPT_VERSION);
 
   // Cache hit bypasses the LLM entirely; one atomic find-and-increment.
   const cached = await DiffCache.findOneAndUpdate({ cacheKey },
@@ -141,29 +192,31 @@ export async function reviewDiff(diff: string, rules: string): Promise<ReviewRes
       // original miss (estimate only for entries cached before that field).
       const tokensSaved = cached.promptTokens > 0 ? cached.promptTokens : estimateTokens(prompt);
       return { output: output.data, cacheHit: true, tokensSaved,
-        promptTokens: 0, completionTokens: 0, latencyMs: Date.now() - started };
+        promptTokens: 0, completionTokens: 0, latencyMs: Date.now() - started,
+        llmProvider: config.provider, llmModel: config.model };
     }
     // Corrupt/stale-schema cache entry: evict and fall through to the LLM.
     logger.warn("Discarding invalid DiffCache entry", { cacheKey: cacheKey.slice(0, 12) });
     await DiffCache.deleteOne({ cacheKey });
   }
 
-  const { text, promptTokens, completionTokens } = await callLlm(prompt);
+  const { text, promptTokens, completionTokens, model } = await callLlm(prompt, config);
   const output = parseLlmOutput(text);
   if (!output) {
     // Strict rejection with a safe fallback; never cache malformed output,
     // and don't fail/retry the whole job for one bad chunk.
     logger.warn("LLM output failed strict validation; using safe fallback",
-      { provider: env.LLM_PROVIDER, outputLength: text.length });
+      { provider: config.provider, outputLength: text.length });
     return { output: fallbackOutput(), cacheHit: false, tokensSaved: 0,
-      promptTokens, completionTokens, latencyMs: Date.now() - started };
+      promptTokens, completionTokens, latencyMs: Date.now() - started,
+      llmProvider: config.provider, llmModel: model };
   }
   await DiffCache.updateOne({ cacheKey }, { $set: {
-    diffHash: sha256Hex(diff), llmProvider: env.LLM_PROVIDER, llmModel: env.LLM_MODEL,
+    diffHash: sha256Hex(diff), llmProvider: config.provider, llmModel: model,
     promptVersion: PROMPT_VERSION, result: output,
     promptTokens: promptTokens > 0 ? promptTokens : estimateTokens(prompt),
     expiresAt: new Date(Date.now() + 30 * 864e5) } },
     { upsert: true });
-  logger.info("LLM review complete", { provider: env.LLM_PROVIDER, comments: output.comments.length });
-  return { output, cacheHit: false, tokensSaved: 0, promptTokens, completionTokens, latencyMs: Date.now() - started };
+  logger.info("LLM review complete", { provider: config.provider, model, comments: output.comments.length });
+  return { output, cacheHit: false, tokensSaved: 0, promptTokens, completionTokens, latencyMs: Date.now() - started, llmProvider: config.provider, llmModel: model };
 }
