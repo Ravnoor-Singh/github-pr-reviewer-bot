@@ -16,6 +16,8 @@ export default defineConfig({
       TOKEN_ENCRYPTION_KEY: "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
       LLM_PROVIDER: "gemini",
       LLM_MODEL: "test-model",
+      LLM_FALLBACK_MODEL: "test-fallback-model",
+      LLM_RETRY_DELAY_MS: "0",
       LLM_API_KEY: "test-only-llm-key",
       CLIENT_URL: "http://localhost:5173",
     },
