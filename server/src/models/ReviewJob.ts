@@ -31,5 +31,7 @@ schema.index({ status: 1, availableAt: 1, priority: -1, createdAt: 1 });
 schema.index({ status: 1, lockExpiresAt: 1 });
 schema.index({ dedupeKey: 1 }, { unique: true, partialFilterExpression: { status: { $in: ["queued", "running", "failed"] } } });
 schema.index({ repositoryId: 1, prNumber: 1, createdAt: -1 });
+// Rerun active-job check (repo + PR + SHA + queued/running).
+schema.index({ repositoryId: 1, prNumber: 1, headSha: 1, status: 1 });
 schema.index({ ownerId: 1, status: 1, createdAt: -1 });
 export const ReviewJob = model<IReviewJob>("ReviewJob", schema);
