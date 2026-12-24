@@ -1,0 +1,39 @@
+# Render Blueprint — server deploy (client deploys separately on Vercel)
+# Usage: Render Dashboard -> New -> Blueprint -> select this repo.
+# Fill the sync:false env vars in the Render dashboard after first deploy.
+services:
+  - type: web
+    name: github-pr-reviewer-bot-api
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: COOKIE_SAMESITE
+        value: none
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: TOKEN_ENCRYPTION_KEY
+        sync: false
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_WEBHOOK_SECRET
+        sync: false
+      - key: PUBLIC_API_URL
+        sync: false
+      - key: CLIENT_URL
+        sync: false
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_MODEL
+        sync: false

@@ -1,0 +1,96 @@
+
+import { Request, Response } from "express";
+import { Repository, IRepository } from "../models/Repository";
+import { User } from "../models/User";
+import { decryptToken } from "../utils/crypto";
+import { listUserRepos, createWebhook, deleteWebhook } from "../services/github";
+import { env } from "../config/env";
+import { notFound, badRequest } from "../utils/errors";
+import { logger } from "../utils/logger";
+
+function serialize(r: IRepository & { _id: unknown }) {
+  return { id: String(r._id), githubRepoId: r.githubRepoId, ownerLogin: r.ownerLogin, name: r.name,
+    fullName: r.fullName, isPrivate: r.isPrivate, defaultBranch: r.defaultBranch, htmlUrl: r.htmlUrl,
+    isConnected: r.isConnected, reviewEnabled: r.reviewEnabled, webhookStatus: r.webhookStatus,
+    lastWebhookAt: r.lastWebhookAt, rules: r.rules, stats: r.stats, isDemo: r.isDemo };
+}
+async function ownerToken(userId: string): Promise<string> {
+  const user = await User.findById(userId).select("+githubAccessToken");
+  if (!user?.githubAccessToken) throw badRequest("GitHub token missing — sign in again");
+  return decryptToken(user.githubAccessToken);
+}
+
+export async function listRepos(req: Request, res: Response): Promise<void> {
+  if (req.user!.isDemo) {
+    const repos = await Repository.find({ isDemo: true }).sort({ updatedAt: -1 }).lean();
+    res.json({ data: repos.map(serialize), total: repos.length }); return;
+  }
+  const [connected, ghRepos] = await Promise.all([
+    Repository.find({ ownerId: req.user!.id }).lean(),
+    listUserRepos(await ownerToken(req.user!.id)).catch((err: Error) => {
+      logger.warn("GitHub repo list failed", { message: err.message }); return [];
+    }),
+  ]);
+  const byGhId = new Map(connected.map((r) => [r.githubRepoId, r]));
+  const merged = ghRepos.map((g) => {
+    const existing = byGhId.get(g.id);
+    if (existing) return serialize(existing);
+    return { id: `gh-${g.id}`, githubRepoId: g.id, ownerLogin: g.owner.login, name: g.name,
+      fullName: g.full_name, isPrivate: g.private, defaultBranch: g.default_branch, htmlUrl: g.html_url,
+      isConnected: false, reviewEnabled: true, webhookStatus: "unknown" as const, lastWebhookAt: null,
+      rules: null, stats: null, isDemo: false };
+  });
+  for (const r of connected) if (!ghRepos.some((g) => g.id === r.githubRepoId)) merged.push(serialize(r));
+  res.json({ data: merged, total: merged.length });
+}
+
+export async function connectRepo(req: Request, res: Response): Promise<void> {
+  const token = await ownerToken(req.user!.id);
+  const ghRepos = await listUserRepos(token);
+  const param = req.params["repoId"]!;
+  const gh = ghRepos.find((g) => String(g.id) === param.replace(/^gh-/, "") || g.full_name === param);
+  if (!gh) throw notFound("Repository not found on GitHub account");
+  let webhookId: number | null = null;
+  let webhookStatus: IRepository["webhookStatus"] = "unknown";
+  if (env.GITHUB_WEBHOOK_SECRET) {
+    try {
+      webhookId = await createWebhook(token, gh.owner.login, gh.name,
+        `${env.PUBLIC_API_URL}/api/webhooks/github`, env.GITHUB_WEBHOOK_SECRET);
+      webhookStatus = "active";
+    } catch (err) {
+      webhookStatus = "error";
+      logger.warn("Webhook creation failed", { message: err instanceof Error ? err.message : "" });
+    }
+  }
+  const repo = await Repository.findOneAndUpdate(
+    { ownerId: req.user!.id, githubRepoId: gh.id },
+    { $set: { ownerLogin: gh.owner.login, name: gh.name, fullName: gh.full_name, isPrivate: gh.private,
+      defaultBranch: gh.default_branch, htmlUrl: gh.html_url, isConnected: true, disconnectedAt: null,
+      lastSyncedAt: new Date(), webhookStatus, ...(webhookId ? { webhookId } : {}) } },
+    { upsert: true, new: true }).lean();
+  res.status(201).json({ data: serialize(repo) });
+}
+
+export async function patchRepo(req: Request, res: Response): Promise<void> {
+  const body = req.body as { reviewEnabled?: boolean; rules?: Record<string, unknown> };
+  const update: Record<string, unknown> = {};
+  if (body.reviewEnabled !== undefined) update["reviewEnabled"] = body.reviewEnabled;
+  if (body.rules) for (const [k, v] of Object.entries(body.rules)) update[`rules.${k}`] = v;
+  const repo = await Repository.findOneAndUpdate(
+    { _id: req.params["repoId"], ownerId: req.user!.id }, { $set: update }, { new: true }).lean();
+  if (!repo) throw notFound("Repository not found");
+  res.json({ data: serialize(repo) });
+}
+
+export async function disconnectRepo(req: Request, res: Response): Promise<void> {
+  const repo = await Repository.findOne({ _id: req.params["repoId"], ownerId: req.user!.id });
+  if (!repo) throw notFound("Repository not found");
+  if (repo.webhookId) {
+    try { await deleteWebhook(await ownerToken(req.user!.id), repo.ownerLogin, repo.name, repo.webhookId); }
+    catch (err) { logger.warn("Webhook delete failed", { message: err instanceof Error ? err.message : "" }); }
+  }
+  repo.isConnected = false; repo.webhookId = null; repo.webhookStatus = "missing";
+  repo.disconnectedAt = new Date();
+  await repo.save();
+  res.json({ data: serialize(repo.toObject()) });
+}

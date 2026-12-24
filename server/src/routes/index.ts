@@ -1,0 +1,31 @@
+
+import { Router } from "express";
+import { requireAuth, requireWriteAccess } from "../middleware/auth";
+import { validate, asyncHandler } from "../middleware/validate";
+import { githubLogin, githubCallback, me, logout, demoLogin } from "../controllers/auth";
+import { listRepos, connectRepo, patchRepo, disconnectRepo } from "../controllers/repos";
+import { listReviews, getReview, rerunReview, analyticsOverview } from "../controllers/reviews";
+import { repoIdParam, reviewIdParam, patchRepoBody, reviewsQuery } from "../validators/schemas";
+import { z } from "zod";
+
+export const router = Router();
+router.get("/auth/github", githubLogin);
+router.get("/auth/github/callback", asyncHandler(githubCallback));
+router.get("/auth/me", requireAuth, asyncHandler(me));
+router.post("/auth/logout", logout);
+router.post("/auth/demo", asyncHandler(demoLogin));
+
+const connectParam = z.object({ repoId: z.string().min(1).max(200) });
+router.get("/repos", requireAuth, asyncHandler(listRepos));
+router.post("/repos/:repoId/connect", requireAuth, requireWriteAccess,
+  validate({ params: connectParam }), asyncHandler(connectRepo));
+router.patch("/repos/:repoId", requireAuth, requireWriteAccess,
+  validate({ params: repoIdParam, body: patchRepoBody }), asyncHandler(patchRepo));
+router.delete("/repos/:repoId", requireAuth, requireWriteAccess,
+  validate({ params: repoIdParam }), asyncHandler(disconnectRepo));
+
+router.get("/reviews", requireAuth, validate({ query: reviewsQuery }), asyncHandler(listReviews));
+router.get("/reviews/:reviewId", requireAuth, validate({ params: reviewIdParam }), asyncHandler(getReview));
+router.post("/reviews/:reviewId/rerun", requireAuth, requireWriteAccess,
+  validate({ params: reviewIdParam }), asyncHandler(rerunReview));
+router.get("/analytics/overview", requireAuth, asyncHandler(analyticsOverview));
