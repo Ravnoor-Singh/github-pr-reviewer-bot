@@ -193,10 +193,12 @@ async function failJob(job: IReviewJob, message: string, forceDead: boolean): Pr
   logger.error("Review job failed", { jobId: String(job._id), dead, message: safeMessage });
 }
 
-async function tick(): Promise<void> {
-  if (running || stopped || !isDbConnected()) return;
-  running = true;
-  try {
+// Jobs spend most of their life waiting on GitHub/LLM HTTP, so a few
+// parallel lanes multiply throughput without meaningful CPU/DB load.
+// Atomic claiming keeps lanes (and processes) from double-processing.
+const WORKER_CONCURRENCY = 3;
+
+async function lane(): Promise<void> {
     let job = await claimJob();
     while (job && !stopped) {
       // Attempts exhausted via repeated crashes (no catch ever ran): dead-letter
@@ -222,6 +224,13 @@ async function tick(): Promise<void> {
       }
       job = stopped ? null : await claimJob();
     }
+}
+
+async function tick(): Promise<void> {
+  if (running || stopped || !isDbConnected()) return;
+  running = true;
+  try {
+    await Promise.all(Array.from({ length: WORKER_CONCURRENCY }, () => lane()));
   } finally { running = false; }
 }
 
