@@ -1,4 +1,4 @@
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, FolderGit2, GitPullRequest } from 'lucide-react';
@@ -67,6 +67,7 @@ export function Overview() {
   const reviewsQuery = useQuery({ queryKey: ['reviews', scope], queryFn: () => api.getReviews() });
   const reposQuery = useQuery({ queryKey: ['repos', scope], queryFn: () => api.getRepos() });
 
+  const [visibleReviews, setVisibleReviews] = useState(6);
   if (analyticsQuery.isLoading || reviewsQuery.isLoading || reposQuery.isLoading) return <PageSkeleton />;
 
   const error = analyticsQuery.error ?? reviewsQuery.error ?? reposQuery.error;
@@ -148,7 +149,9 @@ export function Overview() {
         <Card className="overflow-hidden lg:col-span-2">
           <div className="flex items-center gap-2 border-b border-border px-4 py-3">
             <h2 className="text-sm font-semibold">Recent reviews</h2>
-            <span className="font-mono text-xs text-muted-foreground">{reviews.length}</span>
+            <span className="font-mono text-xs text-muted-foreground">
+              showing {Math.min(visibleReviews, reviews.length)} of {reviews.length}
+            </span>
           </div>
           {reviews.length === 0 ? (
             <EmptyState
@@ -161,11 +164,22 @@ export function Overview() {
               }
             />
           ) : (
-            <div className="divide-y divide-border">
-              {reviews.slice(0, 6).map((review) => (
-                <ReviewRow key={review.id} review={review} />
-              ))}
-            </div>
+            <>
+              <div className="divide-y divide-border">
+                {reviews.slice(0, visibleReviews).map((review) => (
+                  <ReviewRow key={review.id} review={review} />
+                ))}
+              </div>
+              {visibleReviews < reviews.length && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleReviews((n) => n + 10)}
+                  className="w-full border-t border-border px-4 py-3 text-sm font-medium transition hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                >
+                  Show more reviews ({reviews.length - visibleReviews} remaining)
+                </button>
+              )}
+            </>
           )}
         </Card>
 
