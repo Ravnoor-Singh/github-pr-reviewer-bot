@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: Lint, typecheck, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint (server + client)
+        run: npm run lint
+
+      - name: Typecheck (server + client)
+        run: npm run typecheck
+
+      # Tests need no secrets and no MongoDB: the server suite stubs the
+      # Mongoose models in memory and sets its own test-only env vars in
+      # server/vitest.config.ts; the client suite mocks the API module.
+      - name: Test server
+        run: npm run test -w server
+
+      - name: Test client
+        run: npm run test -w client
+
+      - name: Build (server + client)
+        run: npm run build
