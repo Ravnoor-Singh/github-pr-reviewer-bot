@@ -12,6 +12,7 @@ const authState = vi.hoisted(() => ({
 
 const apiMock = vi.hoisted(() => ({
   getReview: vi.fn(),
+  getReviews: vi.fn(),
   rerunReview: vi.fn(),
 }));
 
@@ -121,6 +122,7 @@ beforeEach(() => {
   authState.isDemo = false;
   apiMock.getReview.mockReset().mockResolvedValue(review);
   apiMock.rerunReview.mockReset().mockResolvedValue(review);
+  apiMock.getReviews.mockReset().mockResolvedValue([]);
 });
 
 describe('Review Detail severity filtering', () => {
@@ -191,5 +193,23 @@ describe('Review Detail re-run guard', () => {
     await user.click(screen.getByRole('button', { name: /re-run review/i }));
     await waitFor(() => expect(apiMock.rerunReview).toHaveBeenCalledWith('rev-1'));
     expect(await screen.findByText(/re-run queued/i)).toBeInTheDocument();
+  });
+
+  it('polls after re-run and navigates to the new review verdict', async () => {
+    const user = userEvent.setup();
+    const newer = {
+      ...review,
+      id: 'rev-2',
+      summary: 'Fresh verdict after re-run.',
+      createdAt: new Date(Date.now() + 60_000).toISOString(),
+      comments: [],
+    };
+    apiMock.getReview.mockImplementation(async (id: string) => (id === 'rev-2' ? newer : review));
+    apiMock.getReviews.mockResolvedValue([newer]);
+    renderReviewDetail();
+    await screen.findByText('Hardcoded secret');
+    await user.click(screen.getByRole('button', { name: /re-run review/i }));
+    expect(await screen.findByText('Fresh verdict after re-run.')).toBeInTheDocument();
+    expect(screen.queryByText(/re-run queued/i)).not.toBeInTheDocument();
   });
 });
