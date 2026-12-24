@@ -28,7 +28,8 @@ const FILTERS: Array<{ value: Filter; label: string }> = [
 ];
 
 export function Repos() {
-  const { isDemo } = useAuth();
+  const { isDemo, user } = useAuth();
+  const scope = user?.id ?? 'anon';
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
@@ -36,22 +37,41 @@ export function Repos() {
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const reposQuery = useQuery({ queryKey: ['repos'], queryFn: () => api.getRepos() });
+  const reposQuery = useQuery({ queryKey: ['repos', scope], queryFn: () => api.getRepos() });
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['repos'] });
+  // Repo changes also move Overview numbers (connected count, analytics), so
+  // both caches are invalidated; the mutation response is written straight
+  // into the repos cache first so toggles/rules reflect instantly.
+  const invalidate = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['repos'] }),
+      queryClient.invalidateQueries({ queryKey: ['analytics'] }),
+    ]);
+  };
+  const upsertRepo = (updated: Repo) => {
+    queryClient.setQueryData<Repo[]>(['repos', scope], (old) =>
+      old?.map((repo) => (repo.id === updated.id ? updated : repo)),
+    );
+  };
   const onMutationError = (error: unknown) => {
     setActionError(error instanceof Error ? error.message : 'That action failed. Please try again.');
   };
 
   const connectMutation = useMutation({
     mutationFn: (id: string) => api.connectRepo(id),
-    onSuccess: invalidate,
+    onSuccess: (updated) => {
+      upsertRepo(updated);
+      return invalidate();
+    },
     onError: onMutationError,
   });
   const patchMutation = useMutation({
     mutationFn: ({ id, reviewEnabled }: { id: string; reviewEnabled: boolean }) =>
       api.patchRepo(id, { reviewEnabled }),
-    onSuccess: invalidate,
+    onSuccess: (updated) => {
+      upsertRepo(updated);
+      return invalidate();
+    },
     onError: onMutationError,
   });
   const disconnectMutation = useMutation({
@@ -64,13 +84,14 @@ export function Repos() {
   });
   const rulesMutation = useMutation({
     mutationFn: ({ id, rules }: { id: string; rules: RepoRules }) => api.patchRepo(id, { rules }),
-    onSuccess: () => {
+    onSuccess: (updated) => {
+      upsertRepo(updated);
       setRulesRepoId(null);
       return invalidate();
     },
   });
 
-  const repos = reposQuery.data ?? [];
+  const repos = useMemo(() => reposQuery.data ?? [], [reposQuery.data]);
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     return repos.filter((repo) => {
