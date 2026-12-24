@@ -41,5 +41,7 @@ const schema = new Schema<IRepository>({
 schema.index({ ownerId: 1, githubRepoId: 1 }, { unique: true });
 schema.index({ ownerId: 1, isConnected: 1, updatedAt: -1 });
 schema.index({ githubRepoId: 1, isConnected: 1 });
-schema.index({ isDemo: 1 });
+// Webhook fan-out match and demo list sort.
+schema.index({ githubRepoId: 1, isConnected: 1, reviewEnabled: 1, isDemo: 1 });
+schema.index({ isDemo: 1, updatedAt: -1 });
 export const Repository = model<IRepository>("Repository", schema);
