@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import request from "supertest";
+import { Types } from "mongoose";
 import { createApp } from "../src/app";
 import { signSession, type AuthUser } from "../src/middleware/auth";
 import { Repository } from "../src/models/Repository";
@@ -146,7 +147,11 @@ beforeEach(() => {
   // in-memory runs, honouring the $match scope the controller builds.
   vi.spyOn(ReviewRun, "aggregate").mockImplementation((async (pipeline: any[]) => {
     const match = pipeline[0]?.$match ?? {};
-    const scoped = runs.filter((r) => matchesFilter(r, match));
+    // Emulate Mongo type strictness: aggregate $match does not cast, so a
+    // string ownerId never equals the stored ObjectId (the all-zeros bug).
+    const scoped = "ownerId" in match && !(match.ownerId instanceof Types.ObjectId)
+      ? []
+      : runs.filter((r) => matchesFilter(r, match));
     const isTotals = pipeline.some((stage) => stage.$group?._id === null);
     if (isTotals) {
       if (scoped.length === 0) return [];
