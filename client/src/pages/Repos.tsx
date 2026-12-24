@@ -248,10 +248,10 @@ export function Repos() {
                 <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-3">
                   <dl className="flex items-center gap-5">
                     {[
-                      { label: 'Reviews', value: repo.stats.totalReviews, tone: 'text-foreground' },
-                      { label: 'Critical', value: repo.stats.criticalCount ?? 0, tone: 'text-red-600 dark:text-red-400' },
-                      { label: 'Warnings', value: repo.stats.warningCount ?? 0, tone: 'text-amber-700 dark:text-amber-400' },
-                      { label: 'Suggestions', value: repo.stats.suggestionCount ?? 0, tone: 'text-primary' },
+                      { label: 'Reviews', value: repo.stats?.totalReviews ?? 0, tone: 'text-foreground' },
+                      { label: 'Critical', value: repo.stats?.criticalCount ?? 0, tone: 'text-red-600 dark:text-red-400' },
+                      { label: 'Warnings', value: repo.stats?.warningCount ?? 0, tone: 'text-amber-700 dark:text-amber-400' },
+                      { label: 'Suggestions', value: repo.stats?.suggestionCount ?? 0, tone: 'text-primary' },
                     ].map((stat) => (
                       <div key={stat.label} className="flex items-baseline gap-1.5">
                         <dd className={cn('font-mono text-sm font-medium leading-none', stat.tone)}>{stat.value}</dd>
