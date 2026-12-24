@@ -148,6 +148,41 @@ describe("reviewDiff DiffCache behaviour", () => {
     expect(cacheStore.size).toBe(0);
   });
 
+
+  it("falls back to LLM_FALLBACK_MODEL on 503 (overloaded primary)", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: false, status: 503, json: async () => ({}),
+      text: async () => "high demand",
+    });
+    const result = await reviewDiff(DIFF, RULES);
+    expect(result.output).toEqual(llmOutput);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[0][0])).toContain("test-model");
+    expect(String(fetchMock.mock.calls[1][0])).toContain("test-fallback-model");
+    expect(cacheStore.get(expectedCacheKey(DIFF, RULES)).llmModel).toBe("test-fallback-model");
+  });
+
+  it("falls back on 404 (retired primary) and retries fallback once on repeated 503", async () => {
+    fetchMock
+      .mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({}), text: async () => "not found" })
+      .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({}), text: async () => "high demand" });
+    const result = await reviewDiff(DIFF, RULES);
+    expect(result.output).toEqual(llmOutput);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("BYOK: uses the caller's provider/model/key instead of server env", async () => {
+    const result = await reviewDiff(DIFF, RULES, {
+      provider: "gemini", model: "user-model", apiKey: "user-secret-key-123",
+      fallbackModel: "user-fallback",
+    });
+    expect(result.output).toEqual(llmOutput);
+    expect(result.llmModel).toBe("user-model");
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toContain("user-model");
+    expect((init.headers as Record<string, string>)["x-goog-api-key"]).toBe("user-secret-key-123");
+  });
+
   it("falls back safely (and caches nothing) on malformed LLM JSON output", async () => {
     fetchMock.mockResolvedValueOnce({
       ok: true,
