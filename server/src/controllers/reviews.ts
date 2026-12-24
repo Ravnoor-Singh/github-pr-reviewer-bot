@@ -106,13 +106,16 @@ export async function analyticsOverview(req: Request, res: Response): Promise<vo
   const t = totalsAgg[0] ?? { totalReviews: 0, critical: 0, warning: 0, suggestion: 0,
     hits: 0, misses: 0, tokensSaved: 0, durationSum: 0 };
   setPrivateCache(res, req.user!.isDemo ? 60 : 30);
+  // Always a zeroed object for a user with no reviews yet — never null,
+  // and every field numeric even if an aggregation sum comes back null.
   res.json({ data: {
-    totalReviews: t.totalReviews, criticalCount: t.critical,
-    warningCount: t.warning, suggestionCount: t.suggestion,
-    cacheHitRate: t.hits + t.misses === 0 ? 0 : t.hits / (t.hits + t.misses),
-    tokensSaved: t.tokensSaved,
-    avgLatencyMs: t.totalReviews === 0 ? 0 : Math.round(t.durationSum / t.totalReviews),
-    trend: trendAgg.reverse().map((d) => ({ date: d._id, critical: d.critical,
-      warning: d.warning, suggestion: d.suggestion })),
+    totalReviews: t.totalReviews ?? 0, criticalCount: t.critical ?? 0,
+    warningCount: t.warning ?? 0, suggestionCount: t.suggestion ?? 0,
+    cacheHitRate: (t.hits ?? 0) + (t.misses ?? 0) === 0 ? 0
+      : (t.hits ?? 0) / ((t.hits ?? 0) + (t.misses ?? 0)),
+    tokensSaved: t.tokensSaved ?? 0,
+    avgLatencyMs: !t.totalReviews ? 0 : Math.round((t.durationSum ?? 0) / t.totalReviews),
+    trend: trendAgg.reverse().map((d) => ({ date: d._id, critical: d.critical ?? 0,
+      warning: d.warning ?? 0, suggestion: d.suggestion ?? 0 })),
   } });
 }
