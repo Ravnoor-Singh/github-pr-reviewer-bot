@@ -1,7 +1,8 @@
 
 import { Router } from "express";
-import { requireAuth, requireWriteAccess } from "../middleware/auth";
+import { requireAuth, requireWriteAccess, blockDemoMutations } from "../middleware/auth";
 import { validate, asyncHandler } from "../middleware/validate";
+import { authLimiter, rerunLimiter } from "../middleware/rateLimit";
 import { githubLogin, githubCallback, me, logout, demoLogin } from "../controllers/auth";
 import { listRepos, connectRepo, patchRepo, disconnectRepo } from "../controllers/repos";
 import { listReviews, getReview, rerunReview, analyticsOverview } from "../controllers/reviews";
@@ -9,11 +10,13 @@ import { repoIdParam, reviewIdParam, patchRepoBody, reviewsQuery } from "../vali
 import { z } from "zod";
 
 export const router = Router();
-router.get("/auth/github", githubLogin);
-router.get("/auth/github/callback", asyncHandler(githubCallback));
+// Demo sessions are read-only on EVERY mutating route, enforced up front.
+router.use(blockDemoMutations);
+router.get("/auth/github", authLimiter, githubLogin);
+router.get("/auth/github/callback", authLimiter, asyncHandler(githubCallback));
 router.get("/auth/me", requireAuth, asyncHandler(me));
-router.post("/auth/logout", logout);
-router.post("/auth/demo", asyncHandler(demoLogin));
+router.post("/auth/logout", authLimiter, logout);
+router.post("/auth/demo", authLimiter, asyncHandler(demoLogin));
 
 const connectParam = z.object({ repoId: z.string().min(1).max(200) });
 router.get("/repos", requireAuth, asyncHandler(listRepos));
@@ -26,6 +29,6 @@ router.delete("/repos/:repoId", requireAuth, requireWriteAccess,
 
 router.get("/reviews", requireAuth, validate({ query: reviewsQuery }), asyncHandler(listReviews));
 router.get("/reviews/:reviewId", requireAuth, validate({ params: reviewIdParam }), asyncHandler(getReview));
-router.post("/reviews/:reviewId/rerun", requireAuth, requireWriteAccess,
+router.post("/reviews/:reviewId/rerun", requireAuth, requireWriteAccess, rerunLimiter,
   validate({ params: reviewIdParam }), asyncHandler(rerunReview));
 router.get("/analytics/overview", requireAuth, asyncHandler(analyticsOverview));
