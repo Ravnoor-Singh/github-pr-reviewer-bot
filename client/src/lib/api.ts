@@ -1,4 +1,4 @@
-import type { Analytics, Repo, RepoPatch, Review, ReviewDetail, User } from './types';
+import type { Analytics, Repo, RepoPatch, RepoRules, RepoStats, Review, ReviewDetail, User } from './types';
 
 /**
  * Production is same-origin: client/vercel.json rewrites /api/* to the Render
@@ -157,6 +157,36 @@ function guardWrite(): void {
   }
 }
 
+export const ZERO_REPO_STATS: RepoStats = { totalReviews: 0, criticalCount: 0,
+  warningCount: 0, suggestionCount: 0, lastReviewAt: null };
+export const DEFAULT_REPO_RULES: RepoRules = { autoReview: true, postSummaryComment: true,
+  postInlineComments: true, enabledSeverities: ['critical', 'warning', 'suggestion'],
+  ignorePaths: [], maxFilesPerReview: 50, customInstructions: '', fallbackRules: [] };
+export const ZERO_ANALYTICS: Analytics = { totalReviews: 0, criticalCount: 0, warningCount: 0,
+  suggestionCount: 0, cacheHitRate: 0, tokensSaved: 0, avgLatencyMs: 0, trend: [] };
+
+const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+/** Defensive: older/new-user payloads may carry stats:null / rules:null. */
+export function normalizeRepo(repo: Repo): Repo {
+  const raw = repo as Repo & { stats: RepoStats | null; rules: RepoRules | null };
+  const stats = raw.stats as (RepoStats & { completedRuns?: number; totalRuns?: number }) | null;
+  return { ...repo,
+    stats: { totalReviews: num(stats?.totalReviews ?? stats?.completedRuns ?? stats?.totalRuns),
+      criticalCount: num(stats?.criticalCount), warningCount: num(stats?.warningCount),
+      suggestionCount: num(stats?.suggestionCount), lastReviewAt: stats?.lastReviewAt ?? null },
+    rules: { ...DEFAULT_REPO_RULES, ...(raw.rules ?? {}),
+      customInstructions: raw.rules?.customInstructions ?? '',
+      fallbackRules: Array.isArray(raw.rules?.fallbackRules) ? raw.rules.fallbackRules : [] } };
+}
+export function normalizeAnalytics(data: Analytics | null | undefined): Analytics {
+  if (!data) return { ...ZERO_ANALYTICS };
+  return { totalReviews: num(data.totalReviews), criticalCount: num(data.criticalCount),
+    warningCount: num(data.warningCount), suggestionCount: num(data.suggestionCount),
+    cacheHitRate: num(data.cacheHitRate), tokensSaved: num(data.tokensSaved),
+    avgLatencyMs: num(data.avgLatencyMs), trend: Array.isArray(data.trend) ? data.trend : [] };
+}
+
 export const api = {
   async getMe(): Promise<User | null> {
     if (isBundledDemoMode()) return (await loadDemoData()).demoUser;
@@ -191,22 +221,22 @@ export const api = {
 
   getRepos(): Promise<Repo[]> {
     return withDemoFallback(
-      () => request<Repo[]>('/api/repos', undefined, DEMO_READ_TIMEOUT_MS),
+      async () => (await request<Repo[]>('/api/repos', undefined, DEMO_READ_TIMEOUT_MS)).map(normalizeRepo),
       async () => (await loadDemoData()).demoRepos,
     );
   },
 
   async connectRepo(id: string): Promise<Repo> {
     guardWrite();
-    return request<Repo>(`/api/repos/${encodeURIComponent(id)}/connect`, { method: 'POST' });
+    return normalizeRepo(await request<Repo>(`/api/repos/${encodeURIComponent(id)}/connect`, { method: 'POST' }));
   },
 
   async patchRepo(id: string, patch: RepoPatch): Promise<Repo> {
     guardWrite();
-    return request<Repo>(`/api/repos/${encodeURIComponent(id)}`, {
+    return normalizeRepo(await request<Repo>(`/api/repos/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
-    });
+    }));
   },
 
   async disconnectRepo(id: string): Promise<void> {
@@ -239,7 +269,8 @@ export const api = {
 
   getAnalytics(): Promise<Analytics> {
     return withDemoFallback(
-      () => request<Analytics>('/api/analytics/overview', undefined, DEMO_READ_TIMEOUT_MS),
+      async () => normalizeAnalytics(
+        await request<Analytics>('/api/analytics/overview', undefined, DEMO_READ_TIMEOUT_MS)),
       async () => (await loadDemoData()).demoAnalytics,
     );
   },
