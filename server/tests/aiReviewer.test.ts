@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { reviewDiff, PROMPT_VERSION, type LlmOutput } from "../src/services/aiReviewer";
+import { reviewDiff, parseLlmOutput, PROMPT_VERSION, type LlmOutput } from "../src/services/aiReviewer";
 import { DiffCache } from "../src/models/DiffCache";
 import { sha256Hex } from "../src/utils/crypto";
 import { env } from "../src/config/env";
@@ -183,24 +183,22 @@ describe("reviewDiff DiffCache behaviour", () => {
     expect((init.headers as Record<string, string>)["x-goog-api-key"]).toBe("user-secret-key-123");
   });
 
-  it("falls back safely (and caches nothing) on malformed LLM JSON output", async () => {
-    fetchMock.mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        candidates: [{ content: { parts: [{ text: "not json at all" }] } }],
-        usageMetadata: {},
-      }),
+  it("falls back safely (and caches nothing) when repair also returns malformed output", async () => {
+    const bad = {
+      ok: true, status: 200,
+      json: async () => ({ candidates: [{ content: { parts: [{ text: "not json at all" }] } }], usageMetadata: {} }),
       text: async () => "",
-    });
+    };
+    fetchMock.mockResolvedValueOnce(bad).mockResolvedValueOnce(bad);
     const result = await reviewDiff(DIFF, RULES);
     expect(result.cacheHit).toBe(false);
     expect(result.output.comments).toEqual([]);
     expect(result.output.riskScore).toBe(50);
+    expect(fetchMock).toHaveBeenCalledTimes(2); // original + repair pass
     expect(cacheStore.size).toBe(0);
   });
 
-  it("falls back safely on LLM output that fails schema validation", async () => {
+  it("clamps out-of-range riskScore instead of rejecting the review", async () => {
     fetchMock.mockResolvedValueOnce({
       ok: true,
       status: 200,
@@ -213,7 +211,61 @@ describe("reviewDiff DiffCache behaviour", () => {
       text: async () => "",
     });
     const result = await reviewDiff(DIFF, RULES);
-    expect(result.output.comments).toEqual([]);
-    expect(cacheStore.size).toBe(0);
+    expect(result.output.riskScore).toBe(100);
+    expect(result.output.comments).toHaveLength(1);
+  });
+
+  it("repair pass recovers a valid review from malformed first output", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true, status: 200,
+      json: async () => ({ candidates: [{ content: { parts: [{ text: "Sure! Here is my review..." }] } }], usageMetadata: {} }),
+      text: async () => "",
+    }); // second call uses default mock = valid llmOutput
+    const result = await reviewDiff(DIFF, RULES);
+    expect(result.output).toEqual(llmOutput);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const repairBody = JSON.parse(String(fetchMock.mock.calls[1][1].body));
+    expect(repairBody.contents[0].parts[0].text).toMatch(/ONLY one JSON object/);
+  });
+
+  it("requests Gemini structured output (JSON mime + responseSchema)", async () => {
+    await reviewDiff(DIFF, RULES);
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1].body));
+    expect(body.generationConfig.responseMimeType).toBe("application/json");
+    expect(body.generationConfig.responseSchema.required).toEqual(
+      ["summary", "riskScore", "changelogEntry", "comments"]);
+    expect(body.generationConfig.responseSchema.properties.comments.items.required)
+      .toContain("severity");
+  });
+});
+
+describe("parseLlmOutput tolerant extraction", () => {
+  it("parses fenced JSON with surrounding prose", () => {
+    const text = "Here you go:\n```json\n" + JSON.stringify(llmOutput) + "\n```\nHope that helps!";
+    expect(parseLlmOutput(text)).toEqual(llmOutput);
+  });
+  it("normalizes string numbers, extra keys, aliases and severity synonyms", () => {
+    const out = parseLlmOutput(JSON.stringify({ summary: "S", riskScore: "80", extra: 1,
+      comments: [{ file: "b/src/a.ts", lineNumber: "3", severity: "high", type: "vuln",
+        comment: "Bad.", junk: true }] }));
+    expect(out?.riskScore).toBe(80);
+    expect(out?.changelogEntry).toBeTruthy();
+    expect(out?.comments[0]).toMatchObject({ path: "src/a.ts", line: 3,
+      severity: "critical", category: "correctness", message: "Bad." });
+  });
+  it("drops invalid comment rows but keeps valid findings", () => {
+    const out = parseLlmOutput(JSON.stringify({ ...llmOutput, comments: [
+      { path: "../etc/passwd", line: 1, severity: "warning", category: "bug", message: "x" },
+      { nope: true }, llmOutput.comments[0]] }));
+    expect(out?.comments).toEqual([llmOutput.comments[0]]);
+  });
+  it("repairs truncated JSON and trailing commas", () => {
+    const truncated = JSON.stringify(llmOutput).slice(0, -12);
+    expect(parseLlmOutput(truncated)?.summary).toBe(llmOutput.summary);
+    expect(parseLlmOutput('{"summary":"S","riskScore":10,"changelogEntry":"c","comments":[],}')?.riskScore).toBe(10);
+  });
+  it("returns null for non-JSON", () => {
+    expect(parseLlmOutput("no json here")).toBeNull();
+    expect(parseLlmOutput("")).toBeNull();
   });
 });
