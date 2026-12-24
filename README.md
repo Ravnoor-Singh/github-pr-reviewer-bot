@@ -1,11 +1,62 @@
-# Automated GitHub Repo & PR Reviewer Bot
+# ReviewBot — Automated GitHub Repo & PR Reviewer Bot
 
-Production-grade MERN (MongoDB, Express, React, Node) app in strict TypeScript.
-GitHub OAuth + webhooks → durable Mongo-backed job queue → LLM review engine
-(Gemini / Anthropic / OpenAI) → summary + inline PR comments, with a React
-dashboard and one-click read-only Demo Mode. Full design: `ARCHITECTURE.md`.
+**Live demo:** https://github-pr-reviewer-bot-peach.vercel.app (one-click Demo Mode, no sign-in)
+**Stack:** MongoDB · Express · React · Node.js · TypeScript (strict) · Vite · TanStack Query · Tailwind CSS · Recharts
 
-## Quick start (Windows / macOS / Linux)
+## Problem
+
+Code review is the bottleneck in every team: PRs wait hours for a first pass, and
+the easy-to-miss issues — hardcoded secrets, missing auth checks, N+1 queries,
+unsafe input handling — slip through when reviewers are rushed. ReviewBot gives
+every pull request an instant, structured first review: it reads the diff, flags
+security and correctness issues inline with suggested fixes, scores the risk,
+and drafts the changelog — before a human ever opens the PR.
+
+## Engineering highlights
+
+- **Durable async worker** — webhooks are verified, deduplicated, queued in
+  MongoDB and answered with `202 Accepted` in milliseconds; a worker atomically
+  claims jobs (`findOneAndUpdate`), recovers stale locks after crashes, and
+  retries transient failures with exponential backoff. No Redis required.
+- **SHA-256 diff cache** — the filtered diff + active rules are hashed; unchanged
+  code never hits the LLM twice. Cache hits accumulate saved-token/cost metrics
+  shown on the analytics dashboard.
+- **Raw-body HMAC security** — `POST /api/webhooks/github` mounts
+  `express.raw()` strictly before `express.json()`, verifies
+  `X-Hub-Signature-256` with `crypto.timingSafeEqual` on the raw Buffer, enforces
+  payload limits, and deduplicates `X-GitHub-Delivery` replays.
+- **Prompt-injection defense** — untrusted PR diffs, filenames and
+  `.reviewrules` are wrapped in explicit data delimiters with secret redaction;
+  LLM output must pass a strict Zod schema or the run fails safely.
+- **Token encryption** — GitHub OAuth tokens are AES-256-GCM encrypted at rest
+  and never appear in JWTs, API responses, or logs (logger redacts secrets).
+- **Demo Mode** — deterministic seeded dataset, read-only enforced on the
+  backend (`403` on every mutating route), so recruiters can explore the full
+  dashboard without GitHub OAuth.
+- **Provider-agnostic LLM layer** — Gemini / Anthropic / OpenAI via env config,
+  strict structured JSON output, `AbortController` timeouts on all outbound calls.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    GH[GitHub<br/>OAuth + Webhooks] -->|pull_request / push| WH[Express API<br/>raw-body HMAC verify]
+    WH -->|dedupe + enqueue + 202| Q[(MongoDB<br/>ReviewJob queue)]
+    Q --> W[Async Worker<br/>atomic claim + retries]
+    W --> DP[Diff Parser<br/>filter + chunk]
+    DP --> C{DiffCache<br/>SHA-256 hit?}
+    C -->|hit| R[ReviewRun + Comments]
+    C -->|miss| LLM[LLM Adapter<br/>Gemini/Anthropic/OpenAI]
+    LLM --> R
+    R -->|summary + inline comments| GH
+    R --> DB[(MongoDB Atlas)]
+    UI[React Dashboard<br/>Vite + TanStack Query] -->|REST + JWT cookie| WH
+    UI --> DB
+```
+
+Full design: [`ARCHITECTURE.md`](ARCHITECTURE.md) · Audit results: [`AUDIT-REPORT.md`](AUDIT-REPORT.md)
+
+## Local setup (Windows / macOS / Linux)
 
 ```bat
 npm install
@@ -14,24 +65,69 @@ copy client\.env.example client\.env
 npm run dev
 ```
 
-- Client: http://localhost:5173 · API: http://localhost:5000/api/health
-- **Demo Mode works with zero keys**: click "Try Demo Workspace". If MongoDB
-  is not configured, the client falls back to a bundled seeded dataset;
-  production paths always use the real API.
+- Client: http://localhost:5173 · API health: http://localhost:5000/api/health
+- **Demo Mode works with zero keys** — click "Try the live demo". Without
+  MongoDB the client falls back to a bundled seeded dataset; production paths
+  always use the real API.
+- Optional demo seed into Mongo (deterministic, idempotent): `npm run seed:demo`
 
-## Live mode — fill `server/.env`
+### Webhook tunneling (local live mode)
 
-| Variable | Where to get it |
+GitHub must reach your server. Expose port 5000 with either:
+
+```bat
+npx smee-client --url https://smee.io/YOUR_CHANNEL --target http://localhost:5000/api/webhooks/github
+:: or
+ngrok http 5000
+```
+
+Set `PUBLIC_API_URL` in `server/.env` to the tunnel URL, then connect a repo
+from the dashboard — the webhook is created automatically.
+
+## Example `.reviewrules`
+
+Drop this file in a connected repo's root to steer reviews (falls back to
+dashboard-configured rules, then built-in defaults):
+
+```text
+# .reviewrules
+Tone: direct and concise. Focus on security first, then correctness.
+- Flag any hardcoded secret, token, or password as critical.
+- All Express routes must validate input with Zod.
+- No raw SQL / string-built Mongo queries.
+- Prefer async/await; flag unhandled promise rejections.
+- Ignore style nits in test files.
+```
+
+## Environment variables
+
+### Server (`server/.env`)
+
+| Variable | Purpose |
 |---|---|
-| `MONGODB_URI` | MongoDB Atlas → Connect → Drivers |
-| `JWT_SECRET` | Any random 32+ char string |
-| `TOKEN_ENCRYPTION_KEY` | Base64 32-byte key: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` |
-| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | GitHub → Settings → Developer settings → OAuth Apps. Callback URL: `http://localhost:5000/api/auth/github/callback` |
-| `GITHUB_WEBHOOK_SECRET` | Any random string; used when creating repo webhooks |
-| `PUBLIC_API_URL` | Public URL of the server (webhooks need it reachable; use a tunnel locally) |
-| `LLM_PROVIDER` / `LLM_API_KEY` / `LLM_MODEL` | `gemini` / `anthropic` / `openai` + key + model name |
+| `NODE_ENV` | `development` / `production` |
+| `PORT` | API port (default 5000) |
+| `CLIENT_URL` | Allowed CORS origin (client URL) |
+| `MONGODB_URI` | MongoDB Atlas connection string |
+| `JWT_SECRET` | Random 32+ char string for session JWTs |
+| `TOKEN_ENCRYPTION_KEY` | Base64 32-byte AES-256-GCM key |
+| `COOKIE_SAMESITE` | `lax` locally, `none` for cross-origin production |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | GitHub OAuth App credentials |
+| `GITHUB_CALLBACK_URL` | `https://your-api.example.com/api/auth/github/callback` |
+| `GITHUB_WEBHOOK_SECRET` | Secret used to verify webhook HMAC |
+| `PUBLIC_API_URL` | Public server URL (webhook target) |
+| `LLM_PROVIDER` | `gemini` / `anthropic` / `openai` |
+| `LLM_API_KEY` | Provider API key |
+| `LLM_MODEL` | Model name, e.g. `gemini-2.0-flash` |
 
-Then seed demo data into Mongo (optional, idempotent): `npm run seed:demo`
+Generate the encryption key:
+`node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
+
+### Client (`client/.env`)
+
+| Variable | Purpose |
+|---|---|
+| `VITE_API_BASE_URL` | API base URL, e.g. `https://your-api.example.com` |
 
 ## Scripts
 
@@ -40,12 +136,31 @@ Then seed demo data into Mongo (optional, idempotent): `npm run seed:demo`
 | `npm run dev` | Client + server together (concurrently) |
 | `npm run build` | Build server (`tsc`) + client (`vite build`) |
 | `npm run typecheck` | `tsc --noEmit` in both workspaces |
-| `npm test` | Server unit tests (vitest) |
+| `npm run lint` | ESLint in both workspaces |
+| `npm test` | Server + client test suites (Vitest) |
+| `npm run seed:demo` | Seed demo data into MongoDB |
 | `npm start` | Run built server |
 
 ## Deployment (split)
 
-- `client/` → Vercel / Netlify, env `VITE_API_BASE_URL=https://your-api.example.com`
-- `server/` → Render / Railway / Fly.io, env from the table above, plus
-  `CLIENT_URL=https://your-client.example.com`, `COOKIE_SAMESITE=none`
-  (cross-origin cookies), `NODE_ENV=production`.
+1. **Database** — MongoDB Atlas free cluster → copy `MONGODB_URI`, allow
+   network access from your server host.
+2. **Server → Render / Railway** — root `server/`, build `npm run build`,
+   start `npm start` (a `render.yaml` blueprint is included). Set all server
+   env vars, `NODE_ENV=production`, `COOKIE_SAMESITE=none`,
+   `CLIENT_URL=https://your-client.vercel.app`,
+   `PUBLIC_API_URL=https://your-api.onrender.com`.
+3. **Client → Vercel** — import the repo, Root Directory `client`
+   (`client/vercel.json` sets Vite build + SPA rewrite), env
+   `VITE_API_BASE_URL=https://your-api.onrender.com`.
+4. **GitHub OAuth App** — callback URL
+   `https://your-api.onrender.com/api/auth/github/callback`.
+5. Connect a repo from the dashboard; webhooks are created automatically.
+
+## Security notes
+
+Helmet headers, strict CORS allowlist with credentials, route-level rate
+limiting (stricter on auth/rerun/webhook), OAuth `state` CSRF validation,
+HttpOnly JWT cookies, ownership checks on every repo/review query, invalid
+ObjectIds return `400`, graceful `SIGTERM`/`SIGINT` shutdown. See
+[`AUDIT-REPORT.md`](AUDIT-REPORT.md) for the full audit.
