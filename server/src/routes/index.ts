@@ -6,7 +6,8 @@ import { authLimiter, rerunLimiter } from "../middleware/rateLimit";
 import { githubLogin, githubCallback, me, logout, demoLogin } from "../controllers/auth";
 import { listRepos, connectRepo, patchRepo, disconnectRepo } from "../controllers/repos";
 import { listReviews, getReview, rerunReview, analyticsOverview } from "../controllers/reviews";
-import { repoIdParam, reviewIdParam, patchRepoBody, reviewsQuery } from "../validators/schemas";
+import { getLlmSettings, saveLlmSettings, deleteLlmKey, testLlmSettings } from "../controllers/settings";
+import { repoIdParam, reviewIdParam, patchRepoBody, reviewsQuery, llmSettingsBody, llmTestBody } from "../validators/schemas";
 import { z } from "zod";
 
 export const router = Router();
@@ -32,3 +33,10 @@ router.get("/reviews/:reviewId", requireAuth, validate({ params: reviewIdParam }
 router.post("/reviews/:reviewId/rerun", requireAuth, requireWriteAccess, rerunLimiter,
   validate({ params: reviewIdParam }), asyncHandler(rerunReview));
 router.get("/analytics/overview", requireAuth, asyncHandler(analyticsOverview));
+
+router.get("/settings/llm", requireAuth, asyncHandler(getLlmSettings));
+router.put("/settings/llm", requireAuth, requireWriteAccess,
+  validate({ body: llmSettingsBody }), asyncHandler(saveLlmSettings));
+router.delete("/settings/llm/key", requireAuth, requireWriteAccess, asyncHandler(deleteLlmKey));
+router.post("/settings/llm/test", requireAuth, requireWriteAccess, rerunLimiter,
+  validate({ body: llmTestBody }), asyncHandler(testLlmSettings));
