@@ -19,10 +19,11 @@ export function signSession(user: AuthUser): string {
   return jwt.sign(claims, env.JWT_SECRET, { algorithm: "HS256", expiresIn: "7d" });
 }
 /**
- * Cross-site deployment (client on vercel.app, API on onrender.com) needs a
- * CHIPS partitioned cookie: SameSite=None; Secure alone is dropped/blocked as
- * a third-party cookie by Chrome, so the session never reaches /api/auth/me
- * from the frontend even though it works first-party on the API origin.
+ * Production goes through the same-origin Vercel proxy (client/vercel.json
+ * rewrites /api/* to Render, OAuth callback included), so the session cookie
+ * is first-party on vercel.app and SameSite=Lax is correct. Partitioned
+ * (CHIPS) is only kept for the legacy direct cross-site mode
+ * (COOKIE_SAMESITE=none), where Chrome otherwise drops the cookie.
  */
 const cookiePartitioned = env.COOKIE_SAMESITE === "none";
 
