@@ -24,9 +24,9 @@ const schema = z.object({
   PUBLIC_API_URL: urlNoTrailingSlash("http://localhost:5000"),
   LLM_PROVIDER: z.enum(["gemini", "anthropic", "openai"]).default("gemini"),
   LLM_API_KEY: z.string().optional(),
-  LLM_MODEL: z.string().default("gemini-2.5-flash"),
+  LLM_MODEL: z.string().default("gemini-3.5-flash-lite"),
   // Tried when the primary model returns 404 (retired) or 503 (overloaded).
-  LLM_FALLBACK_MODEL: z.string().default("gemini-2.5-flash-lite"),
+  LLM_FALLBACK_MODEL: z.string().default("gemini-3.8-flash"),
   // Base backoff before a fallback retry; grows x3 per attempt. 0 in tests.
   LLM_RETRY_DELAY_MS: z.coerce.number().int().min(0).max(60000).default(3000),
 });
