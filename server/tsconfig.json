@@ -1,10 +1,23 @@
 {
   "compilerOptions": {
-    "target": "ES2022", "module": "commonjs", "moduleResolution": "node",
-    "lib": ["ES2022"], "outDir": "dist", "rootDir": ".", "strict": true,
-    "esModuleInterop": true, "skipLibCheck": true, "forceConsistentCasingInFileNames": true,
-    "resolveJsonModule": true, "declaration": false, "sourceMap": true,
+    "target": "ES2022",
+    "module": "Node16",
+    "moduleResolution": "Node16",
+    "lib": [
+      "ES2022"
+    ],
+    "outDir": "dist",
+    "rootDir": ".",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "declaration": false,
+    "sourceMap": true,
     "noUncheckedIndexedAccess": true
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts"]
+  "include": [
+    "src/**/*.ts"
+  ]
 }
