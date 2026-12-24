@@ -17,14 +17,15 @@ interface RulesModalProps {
 }
 
 export function RulesModal({ repo, isDemo, saving, error, onClose, onSave }: RulesModalProps) {
-  const [autoReview, setAutoReview] = useState(repo.rules.autoReview);
-  const [postSummaryComment, setPostSummaryComment] = useState(repo.rules.postSummaryComment);
-  const [postInlineComments, setPostInlineComments] = useState(repo.rules.postInlineComments);
-  const [severities, setSeverities] = useState<Severity[]>(repo.rules.enabledSeverities);
-  const [ignorePaths, setIgnorePaths] = useState(repo.rules.ignorePaths.join('\n'));
-  const [maxFiles, setMaxFiles] = useState(String(repo.rules.maxFilesPerReview));
-  const [customInstructions, setCustomInstructions] = useState(repo.rules.customInstructions);
-  const [fallbackRules, setFallbackRules] = useState((repo.rules.fallbackRules ?? []).join('\n'));
+  const rules = repo.rules ?? { autoReview: true, postSummaryComment: true, postInlineComments: true, enabledSeverities: ALL_SEVERITIES, ignorePaths: [], maxFilesPerReview: 50, customInstructions: '', fallbackRules: [] };
+  const [autoReview, setAutoReview] = useState(rules.autoReview);
+  const [postSummaryComment, setPostSummaryComment] = useState(rules.postSummaryComment);
+  const [postInlineComments, setPostInlineComments] = useState(rules.postInlineComments);
+  const [severities, setSeverities] = useState<Severity[]>(rules.enabledSeverities);
+  const [ignorePaths, setIgnorePaths] = useState((rules.ignorePaths ?? []).join('\n'));
+  const [maxFiles, setMaxFiles] = useState(String(rules.maxFilesPerReview));
+  const [customInstructions, setCustomInstructions] = useState(rules.customInstructions ?? '');
+  const [fallbackRules, setFallbackRules] = useState((Array.isArray(rules.fallbackRules) ? rules.fallbackRules : []).join('\n'));
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
