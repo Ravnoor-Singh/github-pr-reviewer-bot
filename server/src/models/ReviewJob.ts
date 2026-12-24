@@ -8,6 +8,7 @@ export interface IReviewJob {
   status: "queued" | "running" | "succeeded" | "failed" | "dead";
   priority: number; attempts: number; maxAttempts: number; availableAt: Date;
   lockedBy: string | null; lockedAt: Date | null; lockExpiresAt: Date | null;
+  heartbeatAt: Date | null;
   dedupeKey: string; lastError: { code: string; message: string; at: Date } | null;
   completedAt: Date | null; isDemo: boolean; createdAt: Date; updatedAt: Date;
 }
@@ -23,12 +24,13 @@ const schema = new Schema<IReviewJob>({
   priority: { type: Number, default: 0 }, attempts: { type: Number, default: 0 },
   maxAttempts: { type: Number, default: 3 }, availableAt: { type: Date, default: Date.now },
   lockedBy: { type: String, default: null }, lockedAt: { type: Date, default: null },
-  lockExpiresAt: { type: Date, default: null }, dedupeKey: { type: String, required: true },
+  lockExpiresAt: { type: Date, default: null }, heartbeatAt: { type: Date, default: null }, dedupeKey: { type: String, required: true },
   lastError: { type: new Schema({ code: String, message: String, at: Date }, { _id: false }), default: null },
   completedAt: { type: Date, default: null }, isDemo: { type: Boolean, default: false },
 }, { timestamps: true, collection: "reviewJobs" });
 schema.index({ status: 1, availableAt: 1, priority: -1, createdAt: 1 });
 schema.index({ status: 1, lockExpiresAt: 1 });
+schema.index({ status: 1, heartbeatAt: 1 });
 schema.index({ dedupeKey: 1 }, { unique: true, partialFilterExpression: { status: { $in: ["queued", "running", "failed"] } } });
 schema.index({ repositoryId: 1, prNumber: 1, createdAt: -1 });
 // Rerun active-job check (repo + PR + SHA + queued/running).
