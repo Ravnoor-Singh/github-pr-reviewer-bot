@@ -11,12 +11,36 @@ import { setPrivateCache } from "../utils/http";
 
 const MAX_REPOS = 500;
 
+// Client contract: stats/rules are always objects (never null), even for a
+// brand-new user whose GitHub repos are not connected yet. Returning null
+// here crashed Overview/Repos on `repo.stats.totalReviews`.
+export const ZERO_REPO_STATS = { totalReviews: 0, criticalCount: 0, warningCount: 0,
+  suggestionCount: 0, lastReviewAt: null as string | null };
+export const DEFAULT_REPO_RULES = { autoReview: true, postSummaryComment: true,
+  postInlineComments: true, enabledSeverities: ["critical", "warning", "suggestion"],
+  ignorePaths: [] as string[], maxFilesPerReview: 50, customInstructions: "",
+  fallbackRules: [] as string[] };
+
+function serializeStats(stats: IRepository["stats"] | null | undefined) {
+  if (!stats) return { ...ZERO_REPO_STATS };
+  return { totalReviews: stats.completedRuns ?? stats.totalRuns ?? 0,
+    criticalCount: stats.criticalCount ?? 0, warningCount: 0, suggestionCount: 0,
+    lastReviewAt: stats.lastRunAt ? new Date(stats.lastRunAt).toISOString() : null };
+}
+function serializeRules(rules: IRepository["rules"] | null | undefined) {
+  if (!rules) return { ...DEFAULT_REPO_RULES };
+  return { ...DEFAULT_REPO_RULES, ...rules,
+    customInstructions: rules.customInstructions ?? "",
+    fallbackRules: Array.isArray(rules.fallbackRules) ? rules.fallbackRules
+      : rules.fallbackRules ? [rules.fallbackRules] : [] };
+}
+
 function serialize(r: IRepository & { _id: unknown }) {
   // Whitelist: webhookId and ownerId are internal and never leave the server.
   return { id: String(r._id), githubRepoId: r.githubRepoId, ownerLogin: r.ownerLogin, name: r.name,
     fullName: r.fullName, isPrivate: r.isPrivate, defaultBranch: r.defaultBranch, htmlUrl: r.htmlUrl,
     isConnected: r.isConnected, reviewEnabled: r.reviewEnabled, webhookStatus: r.webhookStatus,
-    lastWebhookAt: r.lastWebhookAt, rules: r.rules, stats: r.stats, isDemo: r.isDemo };
+    lastWebhookAt: r.lastWebhookAt, rules: serializeRules(r.rules), stats: serializeStats(r.stats), isDemo: r.isDemo };
 }
 async function ownerToken(userId: string): Promise<string> {
   const user = await User.findById(userId).select("+githubAccessToken").lean();
@@ -46,7 +70,7 @@ export async function listRepos(req: Request, res: Response): Promise<void> {
     return { id: `gh-${g.id}`, githubRepoId: g.id, ownerLogin: g.owner.login, name: g.name,
       fullName: g.full_name, isPrivate: g.private, defaultBranch: g.default_branch, htmlUrl: g.html_url,
       isConnected: false, reviewEnabled: true, webhookStatus: "unknown" as const, lastWebhookAt: null,
-      rules: null, stats: null, isDemo: false };
+      rules: { ...DEFAULT_REPO_RULES }, stats: { ...ZERO_REPO_STATS }, isDemo: false };
   });
   for (const r of connected) if (!ghIds.has(r.githubRepoId)) merged.push(serialize(r));
   res.json({ data: merged.slice(0, MAX_REPOS), total: Math.min(merged.length, MAX_REPOS) });
