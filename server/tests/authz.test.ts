@@ -415,4 +415,22 @@ describe("ownership boundary", () => {
     expect(res.status).toBe(404);
     expect(createdJobs).toHaveLength(0);
   });
+  it("analytics for a user with no reviews is a zeroed object, never null", async () => {
+    runs = [];
+    const res = await request(app).get("/api/analytics/overview").set("Cookie", auth());
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ totalReviews: 0, criticalCount: 0, warningCount: 0,
+      suggestionCount: 0, cacheHitRate: 0, tokensSaved: 0, avgLatencyMs: 0, trend: [] });
+  });
+
+  it("repo stats/rules are always objects (null stats cannot crash the client)", async () => {
+    repos.find((r) => r._id === REPO_DEMO).stats = null;
+    repos.find((r) => r._id === REPO_DEMO).rules = null;
+    const res = await request(app).get("/api/repos").set("Cookie", cookieFor(demoUser));
+    expect(res.status).toBe(200);
+    expect(res.body.data[0].stats).toEqual({ totalReviews: 0, criticalCount: 0,
+      warningCount: 0, suggestionCount: 0, lastReviewAt: null });
+    expect(res.body.data[0].rules).toMatchObject({ autoReview: true, maxFilesPerReview: 50 });
+  });
+
 });
