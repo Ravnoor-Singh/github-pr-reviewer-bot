@@ -56,28 +56,26 @@ export class ErrorBoundary extends Component<Props, State> {
             : 'grid min-h-screen place-items-center bg-background px-6 text-foreground'
         }
       >
-        <div className="max-w-md text-center" role="alert">
-          <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-red-500/10 text-red-500">
-            <AlertOctagon className="h-7 w-7" />
-          </span>
-          <h1 className="mt-5 text-xl font-bold">The review console hit a snag</h1>
+        <div className="w-full max-w-md rounded-lg border border-border bg-card p-6 text-left" role="alert">
+          <AlertOctagon className="h-5 w-5 text-red-500" />
+          <h1 className="mt-3 text-base font-semibold tracking-tight">The review console hit a snag</h1>
           <p className="mt-2 text-sm text-muted-foreground">
             {chunkError
               ? 'A new version of ReviewBot was deployed while this tab was open. Reload to pick it up.'
               : this.state.error.message || 'An unexpected error occurred while rendering this page.'}
           </p>
-          <div className="mt-6 flex justify-center gap-3">
+          <div className="mt-5 flex gap-2">
             <button
               type="button"
               onClick={() => (chunkError ? window.location.reload() : this.setState({ error: null }))}
-              className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition hover:brightness-110"
+              className="rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90"
             >
               {chunkError ? 'Reload page' : 'Try again'}
             </button>
             <button
               type="button"
               onClick={() => window.location.assign('/')}
-              className="rounded-lg border border-border bg-card px-4 py-2 text-sm font-semibold transition hover:bg-muted"
+              className="rounded-md border border-border bg-card px-3.5 py-2 text-sm font-medium transition hover:bg-muted"
             >
               Back to home
             </button>
