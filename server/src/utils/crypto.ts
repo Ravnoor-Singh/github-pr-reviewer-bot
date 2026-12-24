@@ -29,8 +29,17 @@ export function sha256Hex(data: string | Buffer): string {
   return crypto.createHash("sha256").update(data).digest("hex");
 }
 export function verifyWebhookSignature(rawBody: Buffer, signature: string | undefined, secret: string): boolean {
-  if (!signature || !signature.startsWith("sha256=")) return false;
-  const expected = Buffer.from("sha256=" + crypto.createHmac("sha256", secret).update(rawBody).digest("hex"));
-  const actual = Buffer.from(signature);
-  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+  if (!Buffer.isBuffer(rawBody) || !signature) return false;
+  const match = /^sha256=([0-9a-f]{64})$/i.exec(signature.trim());
+  if (!match?.[1]) return false;
+  // Compare the decoded digest bytes in constant time.
+  const expected = crypto.createHmac("sha256", secret).update(rawBody).digest();
+  const actual = Buffer.from(match[1], "hex");
+  return actual.length === expected.length && crypto.timingSafeEqual(expected, actual);
+}
+
+/** Constant-time string equality (OAuth state, etc.). */
+export function timingSafeStringEqual(a: string, b: string): boolean {
+  const ba = Buffer.from(a); const bb = Buffer.from(b);
+  return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
 }
