@@ -1,9 +1,19 @@
 import type { Analytics, Repo, RepoPatch, Review, ReviewDetail, User } from './types';
 
-const rawBase =
-  import.meta.env.VITE_API_BASE_URL ??
-  import.meta.env.VITE_API_URL?.replace(/\/api(\/v1)?\/?$/, '') ??
-  'http://localhost:5000';
+/**
+ * Production is same-origin: client/vercel.json rewrites /api/* to the Render
+ * API, so requests (and the OAuth sign-in/callback navigations) stay on the
+ * vercel.app domain and the session cookie is first-party. Cross-site cookies
+ * (vercel.app -> onrender.com) get dropped/blocked by Chrome, which bounced
+ * sign-in back to the landing page. Any VITE_API_BASE_URL set on Vercel is
+ * therefore intentionally ignored in production builds; it only applies to
+ * local dev, where there is no proxy.
+ */
+const rawBase = import.meta.env.PROD
+  ? ''
+  : (import.meta.env.VITE_API_BASE_URL ??
+    import.meta.env.VITE_API_URL?.replace(/\/api(\/v1)?\/?$/, '') ??
+    'http://localhost:5000');
 
 export const API_BASE_URL = rawBase.replace(/\/$/, '');
 export const GITHUB_SIGN_IN_URL = `${API_BASE_URL}/api/auth/github`;
