@@ -5,11 +5,11 @@ import { ReviewJob } from "../models/ReviewJob";
 import { Repository } from "../models/Repository";
 import { User } from "../models/User";
 import { decryptToken, sha256Hex } from "../utils/crypto";
-import { badRequest, conflict, notFound } from "../utils/errors";
+import { ApiError, badGateway, badRequest, conflict, notFound } from "../utils/errors";
 import { env } from "../config/env";
 import { logger } from "../utils/logger";
 import { getPr, getFileContent, updateFileContent } from "../services/github";
-import { serverLlmConfig, type LlmConfig } from "../services/aiReviewer";
+import { LlmHttpError, serverLlmConfig, type LlmConfig } from "../services/aiReviewer";
 import { assertFixableFile, applySnippet, generateFix } from "../services/autoFix";
 
 /**
@@ -18,6 +18,38 @@ import { assertFixableFile, applySnippet, generateFix } from "../services/autoFi
  * preview, then commits to the PR head branch with the user's own token.
  * Owner-only and demo-blocked like every other mutation.
  */
+/**
+ * Upstream failures (GitHub / LLM) must reach the user as a clear 502 with
+ * the cause, never as a bare "Internal server error" — the first live
+ * auto-fix attempt failed exactly that way and was undiagnosable from the UI.
+ * Messages stay generic: provider bodies can echo config, so only the
+ * status and which service failed are surfaced; detail goes to the log.
+ */
+async function upstream<T>(service: "GitHub" | "AI provider", step: string, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    const message = err instanceof Error ? err.message : String(err);
+    logger.error("Auto-fix upstream failure", { service, step, message });
+    if (err instanceof LlmHttpError) {
+      throw badGateway(err.status === 429
+        ? "AI provider rate limit / quota hit (429) — thodi der baad try karo, ya Settings mein apni API key lagao"
+        : `AI provider ne error diya (${err.status}) — Settings mein LLM key/model check karo, phir try karo`);
+    }
+    const gh = /GitHub API (\d+)/.exec(message);
+    if (gh) {
+      throw badGateway(gh[1] === "404"
+        ? "GitHub par PR ya file nahi mili (404) — PR band/merge ho gaya ho ya file hat gayi ho toh auto-fix nahi chalega"
+        : `GitHub API ne error diya (${gh[1]}) — thodi der baad try karo`);
+    }
+    if (/No LLM API key/.test(message)) {
+      throw badGateway("Server par LLM API key configured nahi hai — Settings mein apni key lagao");
+    }
+    throw badGateway(`${service} se jawab nahi aaya (${step}) — thodi der baad try karo`);
+  }
+}
+
 async function loadFixContext(req: Request) {
   const run = await ReviewRun.findOne({ _id: req.params["reviewId"], ownerId: req.user!.id, isDemo: false })
     .select("repositoryId prNumber prTitle").lean();
@@ -50,7 +82,7 @@ async function loadFixContext(req: Request) {
       logger.warn("BYOK key could not be decrypted; using server LLM key", { ownerId: req.user!.id });
     }
   }
-  const pr = await getPr(token, repo.ownerLogin, repo.name, run.prNumber);
+  const pr = await upstream("GitHub", "load pull request", () => getPr(token, repo.ownerLogin, repo.name, run.prNumber));
   if (pr.state !== "open") throw conflict("Pull request is not open");
   // Committing needs write access to the head branch: fork PRs are out.
   if (!pr.head.repo || pr.head.repo.full_name !== repo.fullName) {
@@ -61,12 +93,13 @@ async function loadFixContext(req: Request) {
 
 export async function previewFix(req: Request, res: Response): Promise<void> {
   const { comment, repo, token, llmConfig, pr } = await loadFixContext(req);
-  const file = await getFileContent(token, repo.ownerLogin, repo.name, comment.filePath, pr.head.sha);
+  const file = await upstream("GitHub", "fetch file", () =>
+    getFileContent(token, repo.ownerLogin, repo.name, comment.filePath, pr.head.sha));
   assertFixableFile(file.content, file.size);
-  const proposal = await generateFix(llmConfig, {
+  const proposal = await upstream("AI provider", "generate fix", () => generateFix(llmConfig, {
     filePath: comment.filePath, line: comment.line, title: comment.title,
     body: comment.body, suggestion: comment.suggestion, fileContent: file.content,
-  });
+  }));
   await ReviewComment.updateOne({ _id: comment._id }, { $set: { fixStatus: "previewed" } });
   res.json({ data: {
     commentId: String(comment._id), filePath: comment.filePath, line: comment.line,
@@ -83,7 +116,8 @@ export async function applyFix(req: Request, res: Response): Promise<void> {
   if (pr.head.sha !== body.headSha) {
     throw conflict("The pull request changed since the preview — regenerate the fix preview");
   }
-  const file = await getFileContent(token, repo.ownerLogin, repo.name, comment.filePath, pr.head.sha);
+  const file = await upstream("GitHub", "fetch file", () =>
+    getFileContent(token, repo.ownerLogin, repo.name, comment.filePath, pr.head.sha));
   if (file.sha !== body.fileSha) {
     throw conflict("The file changed since the preview — regenerate the fix preview");
   }
@@ -93,15 +127,16 @@ export async function applyFix(req: Request, res: Response): Promise<void> {
   const title = comment.title.replace(/\s+/g, " ").trim().slice(0, 100);
   let commit: { commitSha: string; commitUrl: string };
   try {
-    commit = await updateFileContent(token, repo.ownerLogin, repo.name, comment.filePath, {
+    commit = await upstream("GitHub", "commit fix", () =>
+      updateFileContent(token, repo.ownerLogin, repo.name, comment.filePath, {
       message: `fix: ${title} (ReviewBot auto-fix)`,
-      content: updated, sha: file.sha, branch: pr.head.ref,
-    });
+        content: updated, sha: file.sha, branch: pr.head.ref,
+      }));
   } catch (err) {
     await ReviewComment.updateOne({ _id: comment._id }, { $set: { fixStatus: "failed" } })
       .catch(() => undefined);
     // GitHub 409/422 here means the branch moved under us: same remedy.
-    if (err instanceof Error && /GitHub API (409|422)/.test(err.message)) {
+    if (err instanceof ApiError && err.status === 502 && /\((409|422)\)/.test(err.message)) {
       throw conflict("The pull request changed since the preview — regenerate the fix preview");
     }
     throw err;

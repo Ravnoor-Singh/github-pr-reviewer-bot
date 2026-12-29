@@ -9,3 +9,4 @@ export const unauthorized = (m = "Authentication required") => new ApiError(401,
 export const forbidden = (m = "Forbidden") => new ApiError(403, "FORBIDDEN", m);
 export const notFound = (m = "Not found") => new ApiError(404, "NOT_FOUND", m);
 export const conflict = (m: string) => new ApiError(409, "CONFLICT", m);
+export const badGateway = (m: string) => new ApiError(502, "BAD_GATEWAY", m);
