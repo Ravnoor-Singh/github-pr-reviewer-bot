@@ -8,7 +8,7 @@ import { decryptToken, sha256Hex } from "../utils/crypto";
 import { ApiError, badGateway, badRequest, conflict, notFound } from "../utils/errors";
 import { env } from "../config/env";
 import { logger } from "../utils/logger";
-import { getPr, getFileContent, updateFileContent } from "../services/github";
+import { getPr, getBranchHead, getFileContent, updateFileContent } from "../services/github";
 import { LlmHttpError, serverLlmConfig, type LlmConfig } from "../services/aiReviewer";
 import { assertFixableFile, applySnippet, generateFix } from "../services/autoFix";
 
@@ -46,13 +46,16 @@ async function upstream<T>(service: "GitHub" | "AI provider", step: string, fn: 
     if (/No LLM API key/.test(message)) {
       throw badGateway("Server par LLM API key configured nahi hai — Settings mein apni key lagao");
     }
-    throw badGateway(`${service} se jawab nahi aaya (${step}) — thodi der baad try karo`);
+    const cause = (err as { cause?: { code?: string; message?: string } }).cause;
+    const detail = [err instanceof Error ? err.name : "", cause?.code ?? "", cause?.message ?? ""]
+      .filter(Boolean).join(" ").slice(0, 120);
+    throw badGateway(`${service} se jawab nahi aaya (${step}${detail ? `: ${detail}` : ""}) — thodi der baad try karo`);
   }
 }
 
 async function loadFixContext(req: Request) {
   const run = await ReviewRun.findOne({ _id: req.params["reviewId"], ownerId: req.user!.id, isDemo: false })
-    .select("repositoryId prNumber prTitle").lean();
+    .select("repositoryId prNumber prTitle headRef").lean();
   if (!run) throw notFound("Review not found");
   const comment = await ReviewComment.findOne({
     _id: req.params["commentId"], reviewRunId: run._id, ownerId: req.user!.id, isDemo: false }).lean();
@@ -82,19 +85,32 @@ async function loadFixContext(req: Request) {
       logger.warn("BYOK key could not be decrypted; using server LLM key", { ownerId: req.user!.id });
     }
   }
-  const pr = await upstream("GitHub", "load pull request", () => getPr(token, repo.ownerLogin, repo.name, run.prNumber));
-  if (pr.state !== "open") throw conflict("Pull request is not open");
-  // Committing needs write access to the head branch: fork PRs are out.
-  if (!pr.head.repo || pr.head.repo.full_name !== repo.fullName) {
-    throw conflict("Auto-fix cannot commit to a fork pull request — apply the fix manually");
+  // Two review kinds: PR reviews (prNumber > 0) commit to the PR head
+  // branch; push reviews (prNumber === 0, default-branch pushes only)
+  // commit straight to that branch. The first live attempt hit a push
+  // review and died on getPr(0) — both kinds must work.
+  let target: { branch: string; headSha: string };
+  if (run.prNumber > 0) {
+    const pr = await upstream("GitHub", "load pull request", () => getPr(token, repo.ownerLogin, repo.name, run.prNumber));
+    if (pr.state !== "open") throw conflict("Pull request is not open");
+    // Committing needs write access to the head branch: fork PRs are out.
+    if (!pr.head.repo || pr.head.repo.full_name !== repo.fullName) {
+      throw conflict("Auto-fix cannot commit to a fork pull request — apply the fix manually");
+    }
+    target = { branch: pr.head.ref, headSha: pr.head.sha };
+  } else {
+    const branch = run.headRef;
+    const headSha = await upstream("GitHub", "load branch", () =>
+      getBranchHead(token, repo.ownerLogin, repo.name, branch));
+    target = { branch, headSha };
   }
-  return { run, comment, repo, token, llmConfig, pr };
+  return { run, comment, repo, token, llmConfig, target };
 }
 
 export async function previewFix(req: Request, res: Response): Promise<void> {
-  const { comment, repo, token, llmConfig, pr } = await loadFixContext(req);
+  const { comment, repo, token, llmConfig, target } = await loadFixContext(req);
   const file = await upstream("GitHub", "fetch file", () =>
-    getFileContent(token, repo.ownerLogin, repo.name, comment.filePath, pr.head.sha));
+    getFileContent(token, repo.ownerLogin, repo.name, comment.filePath, target.headSha));
   assertFixableFile(file.content, file.size);
   const proposal = await upstream("AI provider", "generate fix", () => generateFix(llmConfig, {
     filePath: comment.filePath, line: comment.line, title: comment.title,
@@ -105,19 +121,19 @@ export async function previewFix(req: Request, res: Response): Promise<void> {
     commentId: String(comment._id), filePath: comment.filePath, line: comment.line,
     title: comment.title, explanation: proposal.explanation,
     originalSnippet: proposal.originalSnippet, fixedSnippet: proposal.fixedSnippet,
-    headRef: pr.head.ref, headSha: pr.head.sha, fileSha: file.sha,
+    headRef: target.branch, headSha: target.headSha, fileSha: file.sha,
   } });
 }
 
 export async function applyFix(req: Request, res: Response): Promise<void> {
   const body = req.body as { originalSnippet: string; fixedSnippet: string;
     headSha: string; fileSha: string };
-  const { run, comment, repo, token, pr } = await loadFixContext(req);
-  if (pr.head.sha !== body.headSha) {
-    throw conflict("The pull request changed since the preview — regenerate the fix preview");
+  const { run, comment, repo, token, target } = await loadFixContext(req);
+  if (target.headSha !== body.headSha) {
+    throw conflict("Branch preview ke baad badal gayi hai — naya fix preview banao");
   }
   const file = await upstream("GitHub", "fetch file", () =>
-    getFileContent(token, repo.ownerLogin, repo.name, comment.filePath, pr.head.sha));
+    getFileContent(token, repo.ownerLogin, repo.name, comment.filePath, target.headSha));
   if (file.sha !== body.fileSha) {
     throw conflict("The file changed since the preview — regenerate the fix preview");
   }
@@ -130,14 +146,14 @@ export async function applyFix(req: Request, res: Response): Promise<void> {
     commit = await upstream("GitHub", "commit fix", () =>
       updateFileContent(token, repo.ownerLogin, repo.name, comment.filePath, {
       message: `fix: ${title} (ReviewBot auto-fix)`,
-        content: updated, sha: file.sha, branch: pr.head.ref,
+        content: updated, sha: file.sha, branch: target.branch,
       }));
   } catch (err) {
     await ReviewComment.updateOne({ _id: comment._id }, { $set: { fixStatus: "failed" } })
       .catch(() => undefined);
     // GitHub 409/422 here means the branch moved under us: same remedy.
     if (err instanceof ApiError && err.status === 502 && /\((409|422)\)/.test(err.message)) {
-      throw conflict("The pull request changed since the preview — regenerate the fix preview");
+      throw conflict("Branch preview ke baad badal gayi hai — naya fix preview banao");
     }
     throw err;
   }

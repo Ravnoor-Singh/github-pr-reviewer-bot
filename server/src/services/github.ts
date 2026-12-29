@@ -75,6 +75,13 @@ export function getPr(token: string, owner: string, repo: string, n: number): Pr
   assertPrNumber(n);
   return githubFetch<GhPr>(token, `/repos/${seg(owner)}/${seg(repo)}/pulls/${n}`);
 }
+/** Current head SHA of a branch (push reviews commit straight to it). */
+export async function getBranchHead(token: string, owner: string, repo: string, branch: string): Promise<string> {
+  const data = await githubFetch<{ object?: { sha?: string } }>(
+    token, `/repos/${seg(owner)}/${seg(repo)}/git/ref/heads/${branch.split("/").map(seg).join("/")}`);
+  if (!data.object?.sha) throw new Error(`GitHub did not return head for branch ${branch}`);
+  return data.object.sha;
+}
 export function getPrDiff(token: string, owner: string, repo: string, n: number): Promise<string> {
   assertPrNumber(n);
   return githubFetch<string>(token, `/repos/${seg(owner)}/${seg(repo)}/pulls/${n}`, {}, "application/vnd.github.diff");
