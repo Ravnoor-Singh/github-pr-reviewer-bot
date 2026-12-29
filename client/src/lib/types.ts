@@ -74,6 +74,8 @@ export interface Review {
   diff?: string;
 }
 
+export type FixStatus = 'none' | 'previewed' | 'applied' | 'failed';
+
 export interface ReviewComment {
   id: string;
   filePath: string;
@@ -83,6 +85,31 @@ export interface ReviewComment {
   title: string;
   body: string;
   suggestion: string | null;
+  fixStatus?: FixStatus;
+  fixCommitSha?: string | null;
+  fixedAt?: string | null;
+}
+
+export interface FixPreview {
+  commentId: string;
+  filePath: string;
+  line: number;
+  title: string;
+  explanation: string;
+  originalSnippet: string;
+  fixedSnippet: string;
+  headRef: string;
+  headSha: string;
+  fileSha: string;
+}
+
+export interface FixApplyResult {
+  commentId: string;
+  fixStatus: 'applied';
+  fixCommitSha: string;
+  commitUrl: string;
+  fixedAt: string;
+  reReviewQueued: boolean;
 }
 
 export type ReviewDetail = Review & { comments: ReviewComment[] };

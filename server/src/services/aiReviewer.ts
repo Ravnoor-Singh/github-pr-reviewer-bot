@@ -194,7 +194,8 @@ const GEMINI_RESPONSE_SCHEMA = {
   required: ["summary", "riskScore", "changelogEntry", "comments"],
 } as const;
 
-async function callLlmOnce(prompt: string, config: LlmConfig, model: string): Promise<LlmResponse> {
+async function callLlmOnce(prompt: string, config: LlmConfig, model: string,
+  geminiReviewSchema = true): Promise<LlmResponse> {
   if (!config.apiKey) throw new Error("No LLM API key configured — add your own key in Settings or set LLM_API_KEY on the server");
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 90000);
@@ -209,7 +210,7 @@ async function callLlmOnce(prompt: string, config: LlmConfig, model: string): Pr
             generationConfig: { responseMimeType: "application/json", temperature: 0.2,
               maxOutputTokens: 8192,
               ...(withSchema ? { responseSchema: GEMINI_RESPONSE_SCHEMA } : {}) } }) });
-      let res = await call(true);
+      let res = await call(geminiReviewSchema);
       // Older/BYOK models may reject responseSchema with 400: retry JSON-only.
       if (res.status === 400) {
         const detail = await res.text();
@@ -259,7 +260,8 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * e.g. Gemini "high demand") retry with LLM_FALLBACK_MODEL after a backoff,
  * then once more with a longer backoff. Other errors propagate immediately.
  */
-async function callLlm(prompt: string, config: LlmConfig): Promise<LlmResponse> {
+export async function callLlm(prompt: string, config: LlmConfig,
+  options: { geminiReviewSchema?: boolean } = {}): Promise<LlmResponse> {
   const fallback = config.fallbackModel?.trim();
   const models = fallback && fallback !== config.model
     ? [config.model, fallback, fallback]
@@ -267,7 +269,7 @@ async function callLlm(prompt: string, config: LlmConfig): Promise<LlmResponse> 
   let lastError: unknown;
   for (let attempt = 0; attempt < models.length; attempt++) {
     try {
-      return await callLlmOnce(prompt, config, models[attempt]!);
+      return await callLlmOnce(prompt, config, models[attempt]!, options.geminiReviewSchema ?? true);
     } catch (err) {
       lastError = err;
       const status = err instanceof LlmHttpError ? err.status : null;

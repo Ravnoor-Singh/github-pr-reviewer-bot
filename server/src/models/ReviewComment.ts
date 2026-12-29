@@ -6,6 +6,8 @@ export interface IReviewComment {
   filePath: string; line: number; startLine: number | null; side: "LEFT" | "RIGHT";
   severity: Severity; category: string; title: string; body: string; suggestion: string | null;
   confidence: number | null; githubCommentId: number | null; isPosted: boolean; isDemo: boolean;
+  fixStatus: "none" | "previewed" | "applied" | "failed";
+  fixCommitSha: string | null; fixedAt: Date | null;
   createdAt: Date; updatedAt: Date;
 }
 const schema = new Schema<IReviewComment>({
@@ -20,6 +22,9 @@ const schema = new Schema<IReviewComment>({
   suggestion: { type: String, default: null }, confidence: { type: Number, default: null, min: 0, max: 1 },
   githubCommentId: { type: Number, default: null }, isPosted: { type: Boolean, default: false },
   isDemo: { type: Boolean, default: false },
+  // Auto-fix lifecycle: none -> previewed -> applied (or failed on commit error).
+  fixStatus: { type: String, enum: ["none", "previewed", "applied", "failed"], default: "none" },
+  fixCommitSha: { type: String, default: null }, fixedAt: { type: Date, default: null },
 }, { timestamps: true, collection: "reviewComments" });
 schema.index({ reviewRunId: 1, severity: 1, filePath: 1, line: 1 });
 schema.index({ reviewRunId: 1, filePath: 1, line: 1 }); // detail view sort

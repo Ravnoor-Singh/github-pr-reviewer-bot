@@ -14,6 +14,8 @@ const apiMock = vi.hoisted(() => ({
   getReview: vi.fn(),
   getReviews: vi.fn(),
   rerunReview: vi.fn(),
+  previewFix: vi.fn(),
+  applyFix: vi.fn(),
 }));
 
 vi.mock('../context/AuthContext', () => ({
@@ -31,6 +33,13 @@ vi.mock('../context/AuthContext', () => ({
 vi.mock('../lib/api', () => ({
   GITHUB_SIGN_IN_URL: 'http://localhost:5000/api/auth/github',
   setBundledDemoMode: vi.fn(),
+  ApiError: class ApiError extends Error {
+    status: number;
+    constructor(status: number, message: string) {
+      super(message);
+      this.status = status;
+    }
+  },
   api: apiMock,
 }));
 
@@ -123,6 +132,26 @@ beforeEach(() => {
   apiMock.getReview.mockReset().mockResolvedValue(review);
   apiMock.rerunReview.mockReset().mockResolvedValue(review);
   apiMock.getReviews.mockReset().mockResolvedValue([]);
+  apiMock.previewFix.mockReset().mockResolvedValue({
+    commentId: 'c-1',
+    filePath: 'src/auth.ts',
+    line: 10,
+    title: 'Hardcoded secret',
+    explanation: 'Read the secret from the environment instead of a literal.',
+    originalSnippet: "const secret = 'literal';",
+    fixedSnippet: 'const secret = process.env.JWT_SECRET!;',
+    headRef: 'feature/sessions',
+    headSha: 'a'.repeat(40),
+    fileSha: 'b'.repeat(40),
+  });
+  apiMock.applyFix.mockReset().mockResolvedValue({
+    commentId: 'c-1',
+    fixStatus: 'applied',
+    fixCommitSha: 'c'.repeat(40),
+    commitUrl: 'https://github.com/acme/checkout-api/commit/' + 'c'.repeat(40),
+    fixedAt: new Date().toISOString(),
+    reReviewQueued: true,
+  });
 });
 
 describe('Review Detail severity filtering', () => {
@@ -211,5 +240,36 @@ describe('Review Detail re-run guard', () => {
     await user.click(screen.getByRole('button', { name: /re-run review/i }));
     expect(await screen.findByText('Fresh verdict after re-run.')).toBeInTheDocument();
     expect(screen.queryByText(/re-run queued/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('Review Detail auto-fix', () => {
+  it('shows Auto-fix only on the critical finding', async () => {
+    renderReviewDetail();
+    await screen.findByText('Hardcoded secret');
+    expect(screen.getAllByRole('button', { name: /auto-fix/i })).toHaveLength(1);
+  });
+
+  it('demo mode disables Auto-fix', async () => {
+    authState.isDemo = true;
+    renderReviewDetail();
+    await screen.findByText('Hardcoded secret');
+    expect(screen.getByRole('button', { name: /auto-fix/i })).toBeDisabled();
+  });
+
+  it('previews first, then commits on confirm and shows the fixed badge', async () => {
+    const user = userEvent.setup();
+    renderReviewDetail();
+    await screen.findByText('Hardcoded secret');
+    await user.click(screen.getByRole('button', { name: /auto-fix/i }));
+    expect(await screen.findByText(/read the secret from the environment/i)).toBeInTheDocument();
+    expect(apiMock.previewFix).toHaveBeenCalledWith('rev-1', 'c-1');
+    expect(apiMock.applyFix).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: /apply fix & commit/i }));
+    expect(await screen.findByText(/fix committed to the pr branch/i)).toBeInTheDocument();
+    expect(apiMock.applyFix).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: /done/i }));
+    expect(await screen.findByText(/fixed/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /auto-fix/i })).not.toBeInTheDocument();
   });
 });

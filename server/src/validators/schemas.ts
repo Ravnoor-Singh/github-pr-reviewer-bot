@@ -59,3 +59,15 @@ export const llmSettingsBody = z.object({
     .refine((v) => !/\s/.test(v), "API key must not contain whitespace").optional(),
 }).strict();
 export const llmTestBody = llmSettingsBody.partial().strict();
+
+export const fixCommentParam = z.object({ reviewId: objectId, commentId: objectId });
+// Snippets are code: newlines/tabs allowed, other control chars rejected.
+// Length caps mirror MAX_SNIPPET_CHARS in services/autoFix.
+const snippet = z.string().min(1).max(8000)
+  .refine((v) => !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(v), "Control characters not allowed");
+export const fixApplyBody = z.object({
+  originalSnippet: snippet,
+  fixedSnippet: snippet,
+  headSha: sha,
+  fileSha: sha,
+}).strict();

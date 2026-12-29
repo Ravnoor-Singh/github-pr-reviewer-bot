@@ -5,7 +5,9 @@ const API = "https://api.github.com";
 export interface GhRepo { id: number; name: string; full_name: string; private: boolean;
   default_branch: string; html_url: string; owner: { login: string }; }
 export interface GhPr { number: number; title: string; html_url: string; state: string; draft: boolean;
-  user: { login: string }; base: { ref: string; sha: string }; head: { ref: string; sha: string };
+  user: { login: string };
+  base: { ref: string; sha: string; repo?: { full_name: string } | null };
+  head: { ref: string; sha: string; repo?: { full_name: string } | null };
   additions: number; deletions: number; changed_files: number; }
 export interface GhUser { id: number; login: string; name: string | null; email: string | null; avatar_url: string; }
 
@@ -147,4 +149,45 @@ export async function postPrReview(token: string, owner: string, repo: string, n
       method: "POST", body: JSON.stringify({ body: fallback }) });
     return issue.id;
   }
+}
+
+export interface GhFileContent { content: string; sha: string; size: number; }
+
+/** Encode a repo-relative path segment-by-segment (slashes stay separators). */
+const encodePath = (path: string): string => path.split("/").map(seg).join("/");
+
+/**
+ * Read one file at an exact ref via the Contents API. Returns the blob SHA
+ * too, so a later write can prove the file did not change in between.
+ */
+export async function getFileContent(token: string, owner: string, repo: string,
+  path: string, ref: string): Promise<GhFileContent> {
+  const data = await githubFetch<{ type?: string; encoding?: string; content?: string;
+    sha?: string; size?: number }>(
+    token, `/repos/${seg(owner)}/${seg(repo)}/contents/${encodePath(path)}?ref=${encodeURIComponent(ref)}`);
+  if (data.type !== "file" || data.encoding !== "base64" || typeof data.content !== "string" || !data.sha) {
+    throw new Error(`GitHub did not return file content for ${path}`);
+  }
+  return { content: Buffer.from(data.content, "base64").toString("utf8"),
+    sha: data.sha, size: data.size ?? 0 };
+}
+
+/**
+ * Commit a full-file replacement to a branch via the Contents API. `sha` is
+ * the blob SHA the replacement was based on — GitHub rejects the write if
+ * the file changed since, which is the last line of stale-write defense.
+ */
+export async function updateFileContent(token: string, owner: string, repo: string,
+  path: string, input: { message: string; content: string; sha: string; branch: string }):
+  Promise<{ commitSha: string; commitUrl: string }> {
+  const data = await githubFetch<{ commit?: { sha?: string; html_url?: string } }>(
+    token, `/repos/${seg(owner)}/${seg(repo)}/contents/${encodePath(path)}`, {
+      method: "PUT",
+      body: JSON.stringify({ message: input.message,
+        content: Buffer.from(input.content, "utf8").toString("base64"),
+        sha: input.sha, branch: input.branch }),
+    });
+  if (!data.commit?.sha) throw new Error("GitHub did not return a commit for the auto-fix");
+  return { commitSha: data.commit.sha,
+    commitUrl: data.commit.html_url ?? `https://github.com/${owner}/${repo}/commit/${data.commit.sha}` };
 }

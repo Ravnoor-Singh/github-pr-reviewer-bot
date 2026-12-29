@@ -344,7 +344,18 @@ export function ReviewDetail() {
         ) : (
           <section className="mt-3 divide-y divide-border rounded-lg border border-border bg-card text-card-foreground">
             {visibleComments.map((comment) => (
-              <CommentCard key={comment.id} comment={comment} anchor />
+              <CommentCard
+                key={comment.id}
+                comment={comment}
+                anchor
+                reviewId={review.id}
+                isDemo={isDemo}
+                repoFullName={review.repoFullName}
+                onFixApplied={() => {
+                  void queryClient.invalidateQueries({ queryKey: ['reviews'] });
+                  void queryClient.invalidateQueries({ queryKey: ['analytics'] });
+                }}
+              />
             ))}
           </section>
         )}

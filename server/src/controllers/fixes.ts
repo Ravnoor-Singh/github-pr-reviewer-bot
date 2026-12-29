@@ -1,0 +1,136 @@
+import { Request, Response } from "express";
+import { ReviewRun } from "../models/ReviewRun";
+import { ReviewComment } from "../models/ReviewComment";
+import { ReviewJob } from "../models/ReviewJob";
+import { Repository } from "../models/Repository";
+import { User } from "../models/User";
+import { decryptToken, sha256Hex } from "../utils/crypto";
+import { badRequest, conflict, notFound } from "../utils/errors";
+import { env } from "../config/env";
+import { logger } from "../utils/logger";
+import { getPr, getFileContent, updateFileContent } from "../services/github";
+import { serverLlmConfig, type LlmConfig } from "../services/aiReviewer";
+import { assertFixableFile, applySnippet, generateFix } from "../services/autoFix";
+
+/**
+ * Auto-fix flow: preview generates + validates a snippet replacement and
+ * writes NOTHING; apply re-checks the PR head and file blob against the
+ * preview, then commits to the PR head branch with the user's own token.
+ * Owner-only and demo-blocked like every other mutation.
+ */
+async function loadFixContext(req: Request) {
+  const run = await ReviewRun.findOne({ _id: req.params["reviewId"], ownerId: req.user!.id, isDemo: false })
+    .select("repositoryId prNumber prTitle").lean();
+  if (!run) throw notFound("Review not found");
+  const comment = await ReviewComment.findOne({
+    _id: req.params["commentId"], reviewRunId: run._id, ownerId: req.user!.id, isDemo: false }).lean();
+  if (!comment) throw notFound("Finding not found");
+  if (comment.severity !== "critical") {
+    throw badRequest("Auto-fix is only available for critical findings");
+  }
+  if (comment.fixStatus === "applied") {
+    throw conflict("This finding was already auto-fixed");
+  }
+  const repo = await Repository.findOne({ _id: run.repositoryId, ownerId: req.user!.id, isDemo: false })
+    .select("ownerLogin name fullName isConnected").lean();
+  if (!repo) throw notFound("Repository not found");
+  if (!repo.isConnected) throw conflict("Repository is disconnected");
+  const owner = await User.findById(req.user!.id)
+    .select("+githubAccessToken +llmApiKey llmProvider llmModel").lean();
+  if (!owner?.githubAccessToken) throw conflict("GitHub token missing — reconnect GitHub");
+  const token = decryptToken(owner.githubAccessToken);
+  // Same BYOK-first resolution as the review worker.
+  let llmConfig: LlmConfig = serverLlmConfig();
+  if (owner.llmApiKey && owner.llmProvider && owner.llmModel) {
+    try {
+      llmConfig = { provider: owner.llmProvider, model: owner.llmModel,
+        apiKey: decryptToken(owner.llmApiKey),
+        fallbackModel: owner.llmProvider === "gemini" ? env.LLM_FALLBACK_MODEL : null };
+    } catch {
+      logger.warn("BYOK key could not be decrypted; using server LLM key", { ownerId: req.user!.id });
+    }
+  }
+  const pr = await getPr(token, repo.ownerLogin, repo.name, run.prNumber);
+  if (pr.state !== "open") throw conflict("Pull request is not open");
+  // Committing needs write access to the head branch: fork PRs are out.
+  if (!pr.head.repo || pr.head.repo.full_name !== repo.fullName) {
+    throw conflict("Auto-fix cannot commit to a fork pull request — apply the fix manually");
+  }
+  return { run, comment, repo, token, llmConfig, pr };
+}
+
+export async function previewFix(req: Request, res: Response): Promise<void> {
+  const { comment, repo, token, llmConfig, pr } = await loadFixContext(req);
+  const file = await getFileContent(token, repo.ownerLogin, repo.name, comment.filePath, pr.head.sha);
+  assertFixableFile(file.content, file.size);
+  const proposal = await generateFix(llmConfig, {
+    filePath: comment.filePath, line: comment.line, title: comment.title,
+    body: comment.body, suggestion: comment.suggestion, fileContent: file.content,
+  });
+  await ReviewComment.updateOne({ _id: comment._id }, { $set: { fixStatus: "previewed" } });
+  res.json({ data: {
+    commentId: String(comment._id), filePath: comment.filePath, line: comment.line,
+    title: comment.title, explanation: proposal.explanation,
+    originalSnippet: proposal.originalSnippet, fixedSnippet: proposal.fixedSnippet,
+    headRef: pr.head.ref, headSha: pr.head.sha, fileSha: file.sha,
+  } });
+}
+
+export async function applyFix(req: Request, res: Response): Promise<void> {
+  const body = req.body as { originalSnippet: string; fixedSnippet: string;
+    headSha: string; fileSha: string };
+  const { run, comment, repo, token, pr } = await loadFixContext(req);
+  if (pr.head.sha !== body.headSha) {
+    throw conflict("The pull request changed since the preview — regenerate the fix preview");
+  }
+  const file = await getFileContent(token, repo.ownerLogin, repo.name, comment.filePath, pr.head.sha);
+  if (file.sha !== body.fileSha) {
+    throw conflict("The file changed since the preview — regenerate the fix preview");
+  }
+  assertFixableFile(file.content, file.size);
+  // Throws a clear 400 when the snippet no longer matches exactly once.
+  const updated = applySnippet(file.content, body.originalSnippet, body.fixedSnippet);
+  const title = comment.title.replace(/\s+/g, " ").trim().slice(0, 100);
+  let commit: { commitSha: string; commitUrl: string };
+  try {
+    commit = await updateFileContent(token, repo.ownerLogin, repo.name, comment.filePath, {
+      message: `fix: ${title} (ReviewBot auto-fix)`,
+      content: updated, sha: file.sha, branch: pr.head.ref,
+    });
+  } catch (err) {
+    await ReviewComment.updateOne({ _id: comment._id }, { $set: { fixStatus: "failed" } })
+      .catch(() => undefined);
+    // GitHub 409/422 here means the branch moved under us: same remedy.
+    if (err instanceof Error && /GitHub API (409|422)/.test(err.message)) {
+      throw conflict("The pull request changed since the preview — regenerate the fix preview");
+    }
+    throw err;
+  }
+  const fixedAt = new Date();
+  await ReviewComment.updateOne({ _id: comment._id },
+    { $set: { fixStatus: "applied", fixCommitSha: commit.commitSha, fixedAt } });
+  // Re-review the new head commit so the verdict reflects the fix. The push
+  // webhook may enqueue its own job too; a duplicate-key clash just means a
+  // review for this commit is already queued.
+  let reReviewQueued = false;
+  try {
+    await ReviewJob.create({ repositoryId: run.repositoryId, ownerId: req.user!.id,
+      prNumber: run.prNumber, prTitle: run.prTitle, headSha: commit.commitSha,
+      trigger: "manual", prAction: "manual", priority: 10,
+      dedupeKey: sha256Hex(`${run.repositoryId}:${run.prNumber}:${commit.commitSha}:manual`) });
+    reReviewQueued = true;
+  } catch (err) {
+    if ((err as { code?: number }).code !== 11000) {
+      logger.warn("Auto-fix re-review enqueue failed", { commentId: String(comment._id) });
+    } else {
+      reReviewQueued = true;
+    }
+  }
+  logger.info("Auto-fix applied", { commentId: String(comment._id),
+    repo: repo.fullName, prNumber: run.prNumber, commitSha: commit.commitSha.slice(0, 7) });
+  res.json({ data: {
+    commentId: String(comment._id), fixStatus: "applied",
+    fixCommitSha: commit.commitSha, commitUrl: commit.commitUrl,
+    fixedAt, reReviewQueued,
+  } });
+}

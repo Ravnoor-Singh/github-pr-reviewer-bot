@@ -1,4 +1,4 @@
-import type { Analytics, LlmProvider, LlmSettings, Repo, RepoPatch, RepoRules, RepoStats, Review, ReviewDetail, User } from './types';
+import type { Analytics, FixApplyResult, FixPreview, LlmProvider, LlmSettings, Repo, RepoPatch, RepoRules, RepoStats, Review, ReviewDetail, User } from './types';
 
 /**
  * Production is same-origin: client/vercel.json rewrites /api/* to the Render
@@ -265,6 +265,24 @@ export const api = {
   async rerunReview(id: string): Promise<Review> {
     guardWrite();
     return request<Review>(`/api/reviews/${encodeURIComponent(id)}/rerun`, { method: 'POST' });
+  },
+
+  /** Generate (but do not apply) an auto-fix for one critical finding. LLM call — generous timeout. */
+  async previewFix(reviewId: string, commentId: string): Promise<FixPreview> {
+    guardWrite();
+    return request<FixPreview>(
+      `/api/reviews/${encodeURIComponent(reviewId)}/comments/${encodeURIComponent(commentId)}/fix/preview`,
+      { method: 'POST' }, 120_000);
+  },
+
+  /** Commit a previously previewed fix to the PR head branch. */
+  async applyFix(reviewId: string, commentId: string, preview: FixPreview): Promise<FixApplyResult> {
+    guardWrite();
+    return request<FixApplyResult>(
+      `/api/reviews/${encodeURIComponent(reviewId)}/comments/${encodeURIComponent(commentId)}/fix/apply`,
+      { method: 'POST', body: JSON.stringify({
+        originalSnippet: preview.originalSnippet, fixedSnippet: preview.fixedSnippet,
+        headSha: preview.headSha, fileSha: preview.fileSha }) }, 60_000);
   },
 
   getLlmSettings(): Promise<LlmSettings> {

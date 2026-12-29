@@ -6,8 +6,9 @@ import { authLimiter, rerunLimiter } from "../middleware/rateLimit";
 import { githubLogin, githubCallback, me, logout, demoLogin } from "../controllers/auth";
 import { listRepos, connectRepo, patchRepo, disconnectRepo } from "../controllers/repos";
 import { listReviews, getReview, rerunReview, analyticsOverview } from "../controllers/reviews";
+import { previewFix, applyFix } from "../controllers/fixes";
 import { getLlmSettings, saveLlmSettings, deleteLlmKey, testLlmSettings } from "../controllers/settings";
-import { repoIdParam, reviewIdParam, patchRepoBody, reviewsQuery, llmSettingsBody, llmTestBody } from "../validators/schemas";
+import { repoIdParam, reviewIdParam, patchRepoBody, reviewsQuery, llmSettingsBody, llmTestBody, fixCommentParam, fixApplyBody } from "../validators/schemas";
 import { z } from "zod";
 
 export const router = Router();
@@ -32,6 +33,10 @@ router.get("/reviews", requireAuth, validate({ query: reviewsQuery }), asyncHand
 router.get("/reviews/:reviewId", requireAuth, validate({ params: reviewIdParam }), asyncHandler(getReview));
 router.post("/reviews/:reviewId/rerun", requireAuth, requireWriteAccess, rerunLimiter,
   validate({ params: reviewIdParam }), asyncHandler(rerunReview));
+router.post("/reviews/:reviewId/comments/:commentId/fix/preview", requireAuth, requireWriteAccess, rerunLimiter,
+  validate({ params: fixCommentParam }), asyncHandler(previewFix));
+router.post("/reviews/:reviewId/comments/:commentId/fix/apply", requireAuth, requireWriteAccess, rerunLimiter,
+  validate({ params: fixCommentParam, body: fixApplyBody }), asyncHandler(applyFix));
 router.get("/analytics/overview", requireAuth, asyncHandler(analyticsOverview));
 
 router.get("/settings/llm", requireAuth, asyncHandler(getLlmSettings));

@@ -47,7 +47,9 @@ export async function getReview(req: Request, res: Response): Promise<void> {
   setPrivateCache(res, req.user!.isDemo ? 60 : 15);
   res.json({ data: { ...serialize(run), comments: comments.map((c) => ({
     id: String(c._id), filePath: c.filePath, line: c.line, severity: c.severity,
-    category: c.category, title: c.title, body: c.body, suggestion: c.suggestion })) } });
+    category: c.category, title: c.title, body: c.body, suggestion: c.suggestion,
+    fixStatus: c.fixStatus ?? "none", fixCommitSha: c.fixCommitSha ?? null,
+    fixedAt: c.fixedAt ?? null })) } });
 }
 
 export async function rerunReview(req: Request, res: Response): Promise<void> {
